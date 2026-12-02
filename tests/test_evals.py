@@ -1524,6 +1524,59 @@ def test_get_sparsity_and_variance_metrics_mse_is_invariant_to_batch_size(
     )
 
 
+@pytest.mark.parametrize(
+    ("n_batches", "eval_batch_size_prompts"),
+    [(1, 2), (2, 1)],
+)
+def test_get_sparsity_and_variance_metrics_relative_reconstruction_bias_is_invariant_to_batch_size(
+    n_batches: int, eval_batch_size_prompts: int
+) -> None:
+    hook_name = "blocks.0.hook_resid_pre"
+    activations = torch.tensor([[1.0], [2.0]])
+    tokens = torch.tensor([[0], [1]])
+    sae = StandardSAE(
+        build_sae_cfg(
+            d_in=1,
+            d_sae=1,
+            metadata=SAEMetadata(hook_name=hook_name),
+        )
+    )
+    with torch.no_grad():
+        sae.W_enc.copy_(torch.tensor([[3.0]]))
+        sae.b_enc.copy_(torch.tensor([-2.0]))
+        sae.W_dec.copy_(torch.tensor([[1.0]]))
+        sae.b_dec.zero_()
+
+    def run_with_cache(
+        batch_tokens: torch.Tensor, **_kwargs: Any
+    ) -> tuple[None, dict[str, torch.Tensor]]:
+        return None, {hook_name: activations[batch_tokens]}
+
+    model = MagicMock()
+    model.run_with_cache.side_effect = run_with_cache
+    store = MagicMock()
+    store.get_batch_tokens.side_effect = [
+        tokens[start : start + eval_batch_size_prompts]
+        for start in range(0, tokens.shape[0], eval_batch_size_prompts)
+    ]
+
+    metrics, _ = get_sparsity_and_variance_metrics(
+        sae=sae,
+        model=model,
+        activation_store=store,
+        activation_scaler=ActivationScaler(),
+        n_batches=n_batches,
+        compute_l2_norms=True,
+        compute_sparsity_metrics=False,
+        compute_variance_metrics=False,
+        compute_featurewise_density_statistics=False,
+        eval_batch_size_prompts=eval_batch_size_prompts,
+        model_kwargs={},
+    )
+
+    assert metrics["relative_reconstruction_bias"] == pytest.approx(17 / 9)
+
+
 @requires_hooked_transformer
 @pytest.mark.parametrize("dtype", ["float16", "bfloat16"])
 def test_get_sparsity_and_variance_metrics_low_precision_large_norm_activations(

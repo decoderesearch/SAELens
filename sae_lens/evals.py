@@ -463,7 +463,6 @@ def get_sparsity_and_variance_metrics(
         metric_dict["l2_norm_in"] = []
         metric_dict["l2_norm_out"] = []
         metric_dict["l2_ratio"] = []
-        metric_dict["relative_reconstruction_bias"] = []
     if compute_sparsity_metrics:
         metric_dict["l0"] = []
         metric_dict["l1"] = []
@@ -479,6 +478,8 @@ def get_sparsity_and_variance_metrics(
     total_feature_acts = torch.zeros(sae.cfg.d_sae, device=sae.device)
     total_feature_prompts = torch.zeros(sae.cfg.d_sae, device=sae.device)
     total_tokens = 0
+    total_x_hat_norm_squared = torch.zeros((), dtype=torch.float64, device="cpu")
+    total_x_dot_x_hat = torch.zeros((), dtype=torch.float64, device="cpu")
 
     batch_iter = range(n_batches)
     if verbose:
@@ -571,16 +572,14 @@ def get_sparsity_and_variance_metrics(
             # https://github.com/saprmarks/dictionary_learning/blob/main/evaluation.py
             x_hat_norm_squared = torch.norm(flattened_sae_out, dim=-1) ** 2
             x_dot_x_hat = (flattened_sae_input * flattened_sae_out).sum(dim=-1)
-            relative_reconstruction_bias = (
-                x_hat_norm_squared.mean() / x_dot_x_hat.mean()
-            ).unsqueeze(0)
+            total_x_hat_norm_squared += safe_to(
+                x_hat_norm_squared.sum(), "cpu", torch.float64
+            )
+            total_x_dot_x_hat += safe_to(x_dot_x_hat.sum(), "cpu", torch.float64)
 
             metric_dict["l2_norm_in"].append(l2_norm_in)
             metric_dict["l2_norm_out"].append(l2_norm_out)
             metric_dict["l2_ratio"].append(l2_norm_ratio)
-            metric_dict["relative_reconstruction_bias"].append(
-                relative_reconstruction_bias
-            )
 
         if compute_sparsity_metrics:
             # != 0 rather than > 0 so that negative-but-active features (e.g.
@@ -650,6 +649,11 @@ def get_sparsity_and_variance_metrics(
         # mean is rounded to that dtype (about 3 significant digits for bfloat16).
         metric_values_64 = safe_to(torch.cat(metric_values), "cpu", torch.float64)
         metrics[f"{metric_name}"] = metric_values_64.mean().item()
+
+    if compute_l2_norms:
+        metrics["relative_reconstruction_bias"] = (
+            total_x_hat_norm_squared / total_x_dot_x_hat
+        ).item()
 
     # calculate explained variance
     if compute_variance_metrics:
