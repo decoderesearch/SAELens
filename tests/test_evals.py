@@ -370,7 +370,7 @@ def test_run_evals_reconstruction_uses_model_kwargs(
 )
 @torch.no_grad()
 def test_run_evals_temporal_sae_uses_full_reconstruction():
-    hook_name = "blocks.0.hook_resid_post"
+    hook_name = "blocks.0.hook_out"
     model = SAETransformerBridge.boot_native(
         dict(
             n_layers=2,
