@@ -22,6 +22,7 @@ from sae_lens.analysis.compat import default_model_class_name
 from sae_lens.load_model import load_model
 from sae_lens.loading.pretrained_saes_directory import get_pretrained_saes_directory
 from sae_lens.saes.sae import SAE
+from sae_lens.saes.temporal_sae import TemporalSAE
 from sae_lens.training.activation_scaler import ActivationScaler
 from sae_lens.training.activations_store import ActivationsStore
 from sae_lens.transformer_lens_compat import HookedRootModule
@@ -524,10 +525,15 @@ def get_sparsity_and_variance_metrics(
         original_act_scaled = activation_scaler.scale(original_act)
 
         # send the (maybe normalised) activations into the SAE
-        sae_feature_activations = sae.encode(original_act_scaled.to(sae.device))
-        sae_out_scaled = sae.decode(sae_feature_activations).to(
-            original_act_scaled.device
-        )
+        sae_input = original_act_scaled.to(sae.device)
+        if isinstance(sae, TemporalSAE):
+            sae_out_scaled, sae_feature_activations = sae.forward_with_feature_acts(
+                sae_input
+            )
+        else:
+            sae_feature_activations = sae.encode(sae_input)
+            sae_out_scaled = sae.decode(sae_feature_activations)
+        sae_out_scaled = sae_out_scaled.to(original_act_scaled.device)
         if sae_feature_activations.is_sparse:
             sae_feature_activations = sae_feature_activations.to_dense()
         del cache
@@ -720,10 +726,12 @@ def get_recons_loss(
         # Handle rescaling if SAE expects it
         scaled_activations = activation_scaler.scale(activations)
 
-        # SAE class agnost forward forward pass.
-        new_activations = sae.decode(sae.encode(scaled_activations)).to(
-            activations.dtype
-        )
+        if isinstance(sae, TemporalSAE):
+            # Its forward pass adds the reconstruction predicted from context.
+            new_activations = sae(scaled_activations)
+        else:
+            new_activations = sae.decode(sae.encode(scaled_activations))
+        new_activations = new_activations.to(activations.dtype)
 
         # Unscale if activations were scaled prior to going into the SAE
         new_activations = activation_scaler.unscale(new_activations)

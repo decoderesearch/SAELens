@@ -355,7 +355,13 @@ class TemporalSAE(SAE[TemporalSAEConfig]):
 
         Returns complete reconstruction (predicted + novel).
         """
-        # Encode
+        x_recons, _ = self.forward_with_feature_acts(x)
+        return x_recons
+
+    def forward_with_feature_acts(
+        self, x: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return the full reconstruction and sparse novel feature activations."""
         z_novel, z_pred = self.encode_with_predictions(x)
 
         # Decode the sum of predicted and novel codes.
@@ -368,7 +374,7 @@ class TemporalSAE(SAE[TemporalSAEConfig]):
 
         x_recons = self.reshape_fn_out(x_recons, self.d_head)
 
-        return self.hook_sae_output(x_recons)
+        return self.hook_sae_output(x_recons), z_novel
 
     @override
     def fold_W_dec_norm(self) -> None:
