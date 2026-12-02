@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v6.56.6 (2026-12-02)
+
+### Fix
+
+* fix: make relative reconstruction bias independent of eval batch size (#813) ([`e8c1c6d`](https://github.com/decoderesearch/SAELens/commit/e8c1c6dbca2d1c4f09623c43ab3c32bedde55c82))
+
 ## v6.56.5 (2026-11-27)
 
 ### Documentation
