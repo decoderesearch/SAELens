@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -380,6 +381,41 @@ def test_multi_sae_trainer_save_and_load_round_trip(
     assert_close(fresh_a.W_enc, saved_a_w_enc)
     assert_close(fresh_b.W_enc, saved_b_w_enc)
     assert fresh_trainer.n_training_samples == saved_n_samples
+
+
+def test_multi_sae_trainer_fit_resumed_from_checkpoint_only_saves_remaining_checkpoints(
+    tmp_path: Path,
+):
+    d_in = 8
+
+    def activations() -> Iterator[dict[str, torch.Tensor]]:
+        while True:
+            yield {"hook": torch.randn(4, d_in)}
+
+    def build_trainer(checkpoint_path: Path) -> MultiSAETrainer:
+        cfg = _trainer_cfg(total_samples=20 * 4)
+        cfg.checkpoint_path = str(checkpoint_path)
+        cfg.n_checkpoints = 4
+        return MultiSAETrainer(
+            cfg=cfg,
+            saes={"a": _make_sae(d_in)},
+            hook_names={"a": "hook"},
+            data_provider=activations(),
+        )
+
+    build_trainer(tmp_path / "full").fit()
+    assert sorted(path.name for path in (tmp_path / "full").iterdir()) == [
+        "20",
+        "36",
+        "52",
+        "68",
+    ]
+
+    resumed = build_trainer(tmp_path / "resumed")
+    resumed.load_checkpoint(tmp_path / "full" / "52")
+    resumed.fit()
+
+    assert [path.name for path in (tmp_path / "resumed").iterdir()] == ["68"]
 
 
 def test_multi_sae_trainer_load_checkpoint_errors_on_missing_sae_subdir(

@@ -336,6 +336,11 @@ class MultiSAETrainer:
         any_trainer = next(iter(self.trainers.values()))
         self.n_training_steps = any_trainer.n_training_steps
         self.n_training_samples = any_trainer.n_training_samples
+        self.checkpoint_thresholds = [
+            threshold
+            for threshold in self.checkpoint_thresholds
+            if threshold >= self.n_training_samples
+        ]
 
     @torch.no_grad()
     def _update_pbar(

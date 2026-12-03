@@ -369,6 +369,11 @@ class SAETrainer(Generic[T_TRAINING_SAE, T_TRAINING_SAE_CONFIG]):
         self.lr_scheduler.load_state_dict(state_dict["lr_scheduler"])
         self.n_training_samples = state_dict["n_training_samples"]
         self.n_training_steps = state_dict["n_training_steps"]
+        self.checkpoint_thresholds = [
+            threshold
+            for threshold in self.checkpoint_thresholds
+            if threshold >= self.n_training_samples
+        ]
         self.act_freq_scores = state_dict["act_freq_scores"]
         self.n_forward_passes_since_fired = state_dict["n_forward_passes_since_fired"]
         self.n_frac_active_samples = state_dict["n_frac_active_samples"]
