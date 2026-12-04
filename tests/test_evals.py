@@ -563,6 +563,7 @@ def test_reconstruction_preserves_excluded_tokens_and_other_heads(
     sae.device = torch.device("cpu")
     sae.encode.side_effect = encode
     sae.decode.side_effect = lambda x: torch.full_like(x, 6.0)
+    sae.side_effect = lambda x: sae.decode(sae.encode(x))
 
     hook_outputs: list[torch.Tensor] = []
 
@@ -618,6 +619,7 @@ def test_zero_ablation_preserves_excluded_tokens_and_other_heads(
     sae.device = torch.device("cpu")
     sae.encode.side_effect = torch.zeros_like
     sae.decode.side_effect = torch.zeros_like
+    sae.side_effect = lambda x: sae.decode(sae.encode(x))
 
     hook_outputs: list[torch.Tensor] = []
 
@@ -662,6 +664,7 @@ def test_run_evals_reconstructs_and_scores_only_non_excluded_tokens(
     sae.device = torch.device("cpu")
     sae.encode.side_effect = lambda x: x
     sae.decode.side_effect = torch.zeros_like
+    sae.side_effect = lambda x: sae.decode(sae.encode(x))
     activation_store = MagicMock()
     activation_store.get_batch_tokens.return_value = tokens
 
@@ -713,6 +716,7 @@ def test_identity_reconstruction_preserves_predictions_with_excluded_tokens():
     sae.device = torch.device("cpu")
     sae.encode.side_effect = lambda x: x
     sae.decode.side_effect = lambda x: x
+    sae.side_effect = lambda x: sae.decode(sae.encode(x))
 
     metrics = get_recons_loss(
         sae,
@@ -1344,6 +1348,7 @@ def test_density_mask_is_only_allocated_when_requested(compute_density: bool):
     sae.device = torch.device("cpu")
     sae.encode.return_value = features
     sae.decode.return_value = inputs * 0.5
+    sae.side_effect = lambda x: sae.decode(sae.encode(x))
     model = MagicMock()
     model.run_with_cache.return_value = (None, {hook_name: inputs})
     store = MagicMock()
