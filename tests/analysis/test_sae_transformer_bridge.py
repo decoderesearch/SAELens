@@ -392,6 +392,23 @@ def test_run_with_saes_removes_saes_after(bridge_model: SAETransformerBridge) ->
     assert len(bridge_model._acts_to_saes) == 0
 
 
+@pytest.mark.parametrize("detach", ["reset_saes", "replaced_by_add_sae"])
+def test_detached_sae_gets_its_own_hook_names_back(
+    bridge_model: SAETransformerBridge, detach: str
+) -> None:
+    sae = make_sae(bridge_model.cfg.d_model, "blocks.0.hook_mlp_out")
+    bridge_model.add_sae(sae)
+    if detach == "replaced_by_add_sae":
+        bridge_model.add_sae(
+            make_sae(bridge_model.cfg.d_model, "blocks.0.hook_mlp_out")
+        )
+    bridge_model.reset_saes()
+
+    assert {hook.name for hook in sae.hook_dict.values()} == set(sae.hook_dict)
+    _, cache = sae.run_with_cache(torch.randn(1, 2, sae.cfg.d_in))
+    assert "hook_sae_acts_post" in cache
+
+
 def test_add_sae_with_use_error_term_flag(bridge_model: SAETransformerBridge) -> None:
     sae = make_sae(bridge_model.cfg.d_model, "blocks.0.hook_mlp_out")
     act_name = sae.cfg.metadata.hook_name

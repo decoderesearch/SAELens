@@ -123,6 +123,11 @@ class HookedSAETransformer(HookedTransformer):
                 )
             self._transcoder_output_hooks[input_hook] = output_hook
 
+        # Attaching an SAE renames its hook points to their paths in this model. An
+        # SAE already attached here is being replaced, so give it its own names back.
+        if input_hook in self._acts_to_saes:
+            self._acts_to_saes[input_hook].sae.setup()
+
         # Store wrapper in _acts_to_saes and at output hook
         self._acts_to_saes[input_hook] = wrapper
         set_deep_attr(self, output_hook, wrapper)
@@ -158,7 +163,8 @@ class HookedSAETransformer(HookedTransformer):
 
         # Reset output hook location
         set_deep_attr(self, output_hook, HookPoint())
-        del self._acts_to_saes[act_name]
+        # Attaching the SAE renamed its hook points to their paths in this model
+        self._acts_to_saes.pop(act_name).sae.setup()
 
         if prev_wrapper is not None:
             # Rebuild hook_dict before adding new SAE

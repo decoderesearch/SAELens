@@ -205,6 +205,11 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
                 )
             self._transcoder_output_hooks[input_hook_alias] = output_hook_actual
 
+        # Attaching an SAE renames its hook points to their paths in this model. An
+        # SAE already attached here is being replaced, so give it its own names back.
+        if input_hook_alias in self._acts_to_saes:
+            self._acts_to_saes[input_hook_alias].sae.setup()
+
         # Store wrapper in _acts_to_saes and at output hook. The replaced HookPoint
         # stays in _hook_registry since TransformerBridge expects registry values to
         # be HookPoints and resolves hook aliases from the registry. hook_dict hides it.
@@ -280,6 +285,8 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         self._hook_registry[output_hook] = hook_point
 
         del self._acts_to_saes[act_name]
+        # Attaching the SAE renamed its hook points to their paths in this model
+        sae.setup()
 
         if prev_wrapper is not None:
             self.add_sae(prev_wrapper.sae, use_error_term=prev_wrapper.use_error_term)
