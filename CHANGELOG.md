@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## v6.56.8 (2026-12-04)
+
+### Fix
+
+* fix: give SAEs their own hook names back after they are removed from a model (#819) ([`3cc0515`](https://github.com/decoderesearch/SAELens/commit/3cc051520cc6ebca3f4b610bbc69b149051fda30))
+
+* fix: use full TemporalSAE reconstruction in evals (#814) ([`5c04751`](https://github.com/decoderesearch/SAELens/commit/5c04751108b420bb42c1efb81ec3bc609cf70203))
+
+* fix: fire hook_sae_acts_post in MatchingPursuit SAEs (#818) ([`c87d081`](https://github.com/decoderesearch/SAELens/commit/c87d08188b2d6bbc48ced277392121a6a36cd30e))
+
 ## v6.56.7 (2026-12-04)
 
 ### Fix
