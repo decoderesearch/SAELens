@@ -524,10 +524,11 @@ def get_sparsity_and_variance_metrics(
         original_act_scaled = activation_scaler.scale(original_act)
 
         # send the (maybe normalised) activations into the SAE
-        sae_feature_activations = sae.encode(original_act_scaled.to(sae.device))
-        sae_out_scaled = sae.decode(sae_feature_activations).to(
-            original_act_scaled.device
-        )
+        # forward() gives the full reconstruction for every architecture, e.g.
+        # TemporalSAE adds codes predicted from context that decode() can't see
+        sae_input = original_act_scaled.to(sae.device)
+        sae_feature_activations = sae.encode(sae_input)
+        sae_out_scaled = sae(sae_input).to(original_act_scaled.device)
         if sae_feature_activations.is_sparse:
             sae_feature_activations = sae_feature_activations.to_dense()
         del cache
@@ -720,10 +721,9 @@ def get_recons_loss(
         # Handle rescaling if SAE expects it
         scaled_activations = activation_scaler.scale(activations)
 
-        # SAE class agnost forward forward pass.
-        new_activations = sae.decode(sae.encode(scaled_activations)).to(
-            activations.dtype
-        )
+        # forward() rather than decode(encode()) so architectures that add terms
+        # in forward() (e.g. TemporalSAE's predicted codes) are reconstructed fully
+        new_activations = sae(scaled_activations).to(activations.dtype)
 
         # Unscale if activations were scaled prior to going into the SAE
         new_activations = activation_scaler.unscale(new_activations)
