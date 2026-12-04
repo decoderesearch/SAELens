@@ -522,3 +522,50 @@ def test_cache_activations_runner_shuffling(tmp_path: Path):
             torch.from_numpy(unshuffled_acts_array[i]),
             torch.from_numpy(shuffled_acts_array[shuffled_idx]),
         )
+
+
+def test_activations_store_loads_cached_activations_with_seqpos_slice(
+    tmp_path: Path,
+):
+    cache_cfg = _default_cfg(
+        tmp_path,
+        batch_size=2,
+        context_size=16,
+        n_buffers=3,
+        dataset_num_rows=12,
+        seqpos_slice=(3, -3),
+    )
+    runner = CacheActivationsRunner(cache_cfg)
+    dataset = runner.run()
+    dataset.set_format("torch")
+    expected_acts = dataset[:2][cache_cfg.hook_name].reshape(20, cache_cfg.d_in)
+    expected_token_ids = dataset[:2]["token_ids"].reshape(20)
+
+    cache_store = ActivationsStore.from_cache_activations(runner.model, cache_cfg)
+    acts, token_ids = cache_store.get_raw_llm_batch()
+    assert token_ids is not None
+    assert_close(acts.cpu(), expected_acts)
+    assert token_ids.tolist() == expected_token_ids.tolist()
+
+    train_cfg = LanguageModelSAERunnerConfig(
+        sae=StandardTrainingSAEConfig(d_in=cache_cfg.d_in, d_sae=768),
+        cached_activations_path=str(tmp_path),
+        use_cached_activations=True,
+        model_name=cache_cfg.model_name,
+        hook_name=cache_cfg.hook_name,
+        dataset_path=cache_cfg.dataset_path,
+        context_size=16,
+        seqpos_slice=(3, -3),
+        prepend_bos=False,
+        training_tokens=120,
+        train_batch_size_tokens=10,
+        n_sequences_in_buffer=4,
+        store_batch_size_prompts=2,
+        device="cpu",
+    )
+    train_store = ActivationsStore.from_config(runner.model, train_cfg)
+    acts, token_ids = train_store.get_raw_llm_batch()
+    assert token_ids is not None
+    assert_close(acts, expected_acts)
+    assert token_ids.tolist() == expected_token_ids.tolist()
+    assert next(train_store).shape == (10, cache_cfg.d_in)

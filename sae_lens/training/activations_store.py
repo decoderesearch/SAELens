@@ -126,7 +126,7 @@ class ActivationsStore:
             total_training_tokens=cfg.training_tokens,
             store_batch_size_prompts=cfg.model_batch_size,  # get_buffer
             train_batch_size_tokens=cfg.model_batch_size,  # dataloader
-            seqpos_slice=(None,),
+            seqpos_slice=cfg.seqpos_slice,
             device=torch.device(cfg.device),  # since we're sending these to SAE
             # NOOP
             prepend_bos=False,
@@ -651,11 +651,11 @@ class ActivationsStore:
             )
 
         if activations_dataset.features[self.hook_name].shape != (
-            self.context_size,
+            self.training_context_size,
             self.d_in,
         ):
             raise ValueError(
-                f"Given dataset of shape {activations_dataset.features[self.hook_name].shape} does not match context_size ({self.context_size}) and d_in ({self.d_in})"
+                f"Given dataset of shape {activations_dataset.features[self.hook_name].shape} does not match context_size ({self.training_context_size}) and d_in ({self.d_in})"
             )
 
         return activations_dataset
@@ -781,7 +781,7 @@ class ActivationsStore:
         raises StopIteration
         """
         assert self.cached_activation_dataset is not None
-        context_size = self.context_size
+        context_size = self.training_context_size
         batch_size = self.store_batch_size_prompts
         d_in = self.d_in
 
