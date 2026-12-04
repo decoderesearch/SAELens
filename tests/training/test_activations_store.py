@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 import torch
-from datasets import Dataset
+from datasets import Array2D, Dataset, Features, Sequence, Value
 from safetensors.torch import load_file
 from transformers import AutoTokenizer
 
@@ -26,6 +26,7 @@ from sae_lens.training.activations_store import (
     _get_input_token_device,
     validate_pretokenized_dataset_tokenizer,
 )
+from sae_lens.transformer_lens_compat import HookedRootModule
 from tests.helpers import (
     NEEL_NANDA_C4_10K_DATASET,
     assert_close,
@@ -803,6 +804,46 @@ def test_activations_store_save_and_restore_from_checkpoint(
     next_tokens = next(activation_store.iterable_sequences)
     next_tokens_new = next(new_activation_store.iterable_sequences)
     assert torch.allclose(next_tokens, next_tokens_new)
+
+
+def test_cached_bfloat16_activations_filter_exact_token_ids(tmp_path: Path):
+    hook_name = "blocks.0.hook_resid_post"
+    cache_path = tmp_path / "activations"
+    Dataset.from_dict(
+        {hook_name: [[[1.0], [2.0]]], "token_ids": [[256, 257]]},
+        features=Features(
+            {
+                hook_name: Array2D((2, 1), "float32"),
+                "token_ids": Sequence(Value("int32"), length=2),
+            }
+        ),
+    ).save_to_disk(str(cache_path))
+    store = ActivationsStore(
+        model=HookedRootModule(),
+        dataset=None,
+        streaming=False,
+        hook_name=hook_name,
+        hook_head_index=None,
+        context_size=2,
+        d_in=1,
+        n_sequences_in_buffer=1,
+        total_training_tokens=2,
+        store_batch_size_prompts=1,
+        train_batch_size_tokens=1,
+        prepend_bos=False,
+        normalize_activations="none",
+        device=torch.device("cpu"),
+        dtype="bfloat16",
+        cached_activations_path=str(cache_path),
+        exclude_special_tokens=torch.tensor([256]),
+    )
+
+    filtered = store.get_filtered_llm_batch()
+    torch.testing.assert_close(filtered, torch.tensor([[2.0]], dtype=torch.bfloat16))
+
+    _, token_ids = store.get_raw_llm_batch()
+    assert token_ids is not None
+    torch.testing.assert_close(token_ids, torch.tensor([256, 257]))
 
 
 def test_activations_store_llm_batch_contains_token_ids(ts_model: HookedTransformer):
