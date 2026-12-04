@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## v6.56.7 (2026-12-04)
+
+### Fix
+
+* fix(training): preserve integer token IDs when loading cached activations (#815) ([`78161e9`](https://github.com/decoderesearch/SAELens/commit/78161e90a25ee6f2e401e7ea325e81cd88420b5f))
+
+* fix: load cached activations that were saved with a seqpos_slice (#817) ([`fbe84cd`](https://github.com/decoderesearch/SAELens/commit/fbe84cd2cea958ef6943e87a49cc413fbf938660))
+
+* fix: skip already passed checkpoints when resuming training (#816) ([`f58d619`](https://github.com/decoderesearch/SAELens/commit/f58d619d92e46bf05c876fa099bb496c5e60a702))
+
 ## v6.56.6 (2026-12-02)
 
 ### Fix
