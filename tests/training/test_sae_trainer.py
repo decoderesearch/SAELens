@@ -621,6 +621,41 @@ def test_SAETrainer_fit_keeps_activation_scaler_loaded_from_checkpoint(
     assert_close(sae.b_dec, expected.b_dec)
 
 
+def test_SAETrainer_fit_resumed_from_checkpoint_only_saves_remaining_checkpoints(
+    tmp_path: Path,
+):
+    d_in = 8
+
+    def build_trainer(
+        checkpoint_path: Path,
+    ) -> SAETrainer[StandardTrainingSAE, StandardTrainingSAEConfig]:
+        return SAETrainer(
+            cfg=SAETrainerConfig(
+                total_training_samples=100,
+                train_batch_size_samples=5,
+                lr_end=3e-5,
+                n_checkpoints=4,
+                checkpoint_path=str(checkpoint_path),
+            ),
+            sae=StandardTrainingSAE(StandardTrainingSAEConfig(d_in=d_in, d_sae=16)),
+            data_provider=correlated_activations(d_in, batch_size=5),
+        )
+
+    build_trainer(tmp_path / "full").fit()
+    assert sorted(path.name for path in (tmp_path / "full").iterdir()) == [
+        "25",
+        "45",
+        "65",
+        "85",
+    ]
+
+    resumed = build_trainer(tmp_path / "resumed")
+    resumed.load_trainer_state(tmp_path / "full" / "65")
+    resumed.fit()
+
+    assert [path.name for path in (tmp_path / "resumed").iterdir()] == ["85"]
+
+
 def test_sae_trainer_saves_final_checkpoint_when_enabled(
     ts_model: HookedTransformer,
     tmp_path: Path,
