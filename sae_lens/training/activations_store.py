@@ -633,13 +633,13 @@ class ActivationsStore:
         # ---
         # Actual code
         activations_dataset = datasets.load_from_disk(self.cached_activations_path)
-        # Apply the activation dtype only to the hook column so token IDs stay exact.
+        columns = [self.hook_name]
+        if "token_ids" in activations_dataset.column_names:
+            columns.append("token_ids")
+        # No dtype here: it would also apply to token_ids, and e.g. bfloat16 can't
+        # represent token IDs above 256 exactly. Activations are cast per batch.
         activations_dataset.set_format(
-            type="torch",
-            columns=[self.hook_name],
-            output_all_columns=True,
-            device=self.device,
-            dtype=self.dtype,
+            type="torch", columns=columns, device=self.device
         )
         self.current_row_idx = 0  # idx to load next batch from
         # ---
@@ -804,7 +804,7 @@ class ActivationsStore:
         ]
         # Load activations for each hook.
         # Usually faster to first slice dataset then pick column
-        acts_buffer = ds_slice[self.hook_name]
+        acts_buffer = ds_slice[self.hook_name].to(self.dtype)
         if acts_buffer.shape != (batch_size, context_size, d_in):
             raise ValueError(
                 f"acts_buffer has shape {acts_buffer.shape}, "
@@ -817,9 +817,7 @@ class ActivationsStore:
         if "token_ids" not in self.cached_activation_dataset.column_names:
             return acts_buffer, None
 
-        token_ids_buffer = torch.as_tensor(
-            ds_slice["token_ids"], dtype=torch.long, device=acts_buffer.device
-        )
+        token_ids_buffer = ds_slice["token_ids"].long()
         if token_ids_buffer.shape != (batch_size, context_size):
             raise ValueError(
                 f"token_ids_buffer has shape {token_ids_buffer.shape}, "
