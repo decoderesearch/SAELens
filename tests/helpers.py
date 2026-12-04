@@ -2,6 +2,7 @@ import copy
 import json
 import pickle
 from collections.abc import Iterator, Sequence
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast
 
 import pytest
@@ -35,6 +36,12 @@ from sae_lens.saes.sae import (
 from sae_lens.saes.standard_sae import StandardSAEConfig, StandardTrainingSAEConfig
 from sae_lens.saes.temporal_sae import TemporalSAEConfig
 from sae_lens.saes.topk_sae import TopKSAEConfig, TopKTrainingSAEConfig
+from sae_lens.saes.transcoder import (
+    JumpReLUSkipTranscoderConfig,
+    JumpReLUTranscoderConfig,
+    SkipTranscoderConfig,
+    TranscoderConfig,
+)
 from sae_lens.transformer_lens_compat import HookedRootModule
 
 if TYPE_CHECKING or has_hooked_transformer():
@@ -582,6 +589,21 @@ def build_matching_pursuit_sae_training_cfg(
     return build_matching_pursuit_runner_cfg(**kwargs).sae  # type: ignore
 
 
+def build_transcoder_cfg(
+    cfg_class: type[TranscoderConfig] = TranscoderConfig, **kwargs: Any
+) -> TranscoderConfig:
+    default_config: dict[str, Any] = {
+        "d_in": 64,
+        "d_sae": 128,
+        "d_out": 96,
+        "dtype": "float32",
+        "device": "cpu",
+        "normalize_activations": "none",
+        "apply_b_dec_to_input": False,
+    }
+    return cfg_class(**{**default_config, **kwargs})
+
+
 # --- Temporal SAE Builder ---
 def build_temporal_sae_cfg(**kwargs: Any) -> TemporalSAEConfig:
     default_sae_config: dict[str, Any] = {
@@ -881,6 +903,12 @@ SAE_CONFIG_BUILDERS = {
     "abstopk": build_abstopk_sae_cfg,
     "temporal": build_temporal_sae_cfg,
     "matching_pursuit": build_matching_pursuit_sae_cfg,
+    "transcoder": build_transcoder_cfg,
+    "skip_transcoder": partial(build_transcoder_cfg, SkipTranscoderConfig),
+    "jumprelu_transcoder": partial(build_transcoder_cfg, JumpReLUTranscoderConfig),
+    "jumprelu_skip_transcoder": partial(
+        build_transcoder_cfg, JumpReLUSkipTranscoderConfig
+    ),
 }
 
 SAE_RUNNER_CONFIG_BUILDERS = {
