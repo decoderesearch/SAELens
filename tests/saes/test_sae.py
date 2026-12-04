@@ -11,7 +11,12 @@ import torch
 
 from sae_lens import __version__
 from sae_lens.loading.pretrained_sae_loaders import sae_lens_disk_loader
-from sae_lens.registry import get_sae_class, get_sae_training_class
+from sae_lens.registry import (
+    SAE_CLASS_REGISTRY,
+    SAE_TRAINING_CLASS_REGISTRY,
+    get_sae_class,
+    get_sae_training_class,
+)
 from sae_lens.saes.sae import (
     SAE,
     SAEConfig,
@@ -1056,3 +1061,47 @@ def test_SAE_from_pretrained_fold_W_dec_norm_matches_loading_then_folding(
 
     for name, param in folded_on_load.named_parameters():
         assert_close(param, dict(folded_afterwards.named_parameters())[name])
+
+
+def _build_registered_sae(architecture: str, training: bool) -> SAE[Any]:
+    if training:
+        sae_class, _ = SAE_TRAINING_CLASS_REGISTRY[architecture]
+        return sae_class(build_sae_training_cfg_for_arch(architecture))
+    sae_class, _ = SAE_CLASS_REGISTRY[architecture]
+    return sae_class(build_sae_cfg_for_arch(architecture))
+
+
+@pytest.mark.parametrize(
+    ("architecture", "training"),
+    [(arch, False) for arch in SAE_CLASS_REGISTRY]
+    + [(arch, True) for arch in SAE_TRAINING_CLASS_REGISTRY],
+)
+def test_every_sae_class_passes_feature_acts_through_hook_sae_acts_post(
+    architecture: str, training: bool
+):
+    sae = _build_registered_sae(architecture, training)
+    random_params(sae)
+    # random_params makes all weights positive, so a positive input gives active latents
+    sae_in = torch.rand(2, 3, sae.cfg.d_in, dtype=sae.dtype) + 1
+    expected_acts = sae.encode(sae_in)
+    if expected_acts.is_sparse:
+        expected_acts = expected_acts.to_dense()
+    assert expected_acts.abs().sum() > 0
+
+    captured_acts: list[torch.Tensor] = []
+
+    def capture(acts: torch.Tensor, hook: Any) -> None:  # noqa: ARG001
+        captured_acts.append(acts.to_dense() if acts.is_sparse else acts)
+
+    def zero_acts(acts: torch.Tensor, hook: Any) -> torch.Tensor:  # noqa: ARG001
+        return torch.zeros_like(acts)
+
+    with sae.hooks(fwd_hooks=[("hook_sae_acts_post", capture)]):
+        sae_out = sae(sae_in)
+    with sae.hooks(fwd_hooks=[("hook_sae_acts_post", zero_acts)]):
+        sae_out_with_zeroed_acts = sae(sae_in)
+
+    assert len(captured_acts) == 1
+    assert_close(captured_acts[0], expected_acts)
+    # the hook's return value must be what the SAE decodes
+    assert not torch.allclose(sae_out, sae_out_with_zeroed_acts)

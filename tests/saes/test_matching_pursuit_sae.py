@@ -1,6 +1,5 @@
 import os
 from pathlib import Path
-from typing import Any
 
 import pytest
 import torch
@@ -50,39 +49,6 @@ def test_MatchingPursuitTrainingSAE_selects_correct_latents_with_orthogonal_dict
     feats = sae.encode(sae_in)
     assert torch.allclose(feats, true_feats, rtol=1e-4, atol=1e-6)
     assert torch.allclose(sae.decode(feats), sae_in, rtol=1e-4, atol=1e-6)
-
-
-@pytest.mark.parametrize("training", [False, True])
-def test_MatchingPursuitSAE_hook_sae_acts_post_exposes_and_edits_feature_acts(
-    training: bool,
-):
-    if training:
-        sae: SAE[Any] = MatchingPursuitTrainingSAE(
-            build_matching_pursuit_sae_training_cfg(
-                d_in=10, d_sae=10, residual_threshold=1e-8
-            )
-        )
-    else:
-        sae = MatchingPursuitSAE(
-            build_matching_pursuit_sae_cfg(d_in=10, d_sae=10, residual_threshold=1e-8)
-        )
-    torch.nn.init.orthogonal_(sae.W_dec)
-    sae.b_dec.data = torch.randn_like(sae.b_dec)
-    true_feats = (torch.randn(32, 10) - 0.25).relu()
-    sae_in = true_feats @ sae.W_dec + sae.b_dec
-
-    _, cache = sae.run_with_cache(sae_in)
-    assert_close(cache["hook_sae_acts_post"], true_feats, rtol=1e-4, atol=1e-6)
-
-    def ablate_feature_0(acts: torch.Tensor, hook: Any) -> torch.Tensor:  # noqa: ARG001
-        acts[:, 0] = 0
-        return acts
-
-    with sae.hooks(fwd_hooks=[("hook_sae_acts_post", ablate_feature_0)]):
-        sae_out = sae(sae_in)
-    ablated_feats = true_feats.clone()
-    ablated_feats[:, 0] = 0
-    assert_close(sae_out, ablated_feats @ sae.W_dec + sae.b_dec, rtol=1e-4, atol=1e-5)
 
 
 def test_MatchingPursuitSAE_max_iterations_is_respected():
