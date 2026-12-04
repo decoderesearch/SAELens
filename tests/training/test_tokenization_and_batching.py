@@ -253,6 +253,27 @@ def test_concat_and_batch_sequences_accepts_minimum_positive_context_size():
     assert [batch.tolist() for batch in batches] == [[5], [6]]
 
 
+def test_concat_and_batch_sequences_rejects_begin_batch_token_with_context_size_1():
+    batches = concat_and_batch_sequences(
+        tokens_iterator=iter([torch.tensor([5, 6])]),
+        context_size=1,
+        begin_batch_token_id=0,
+    )
+    with pytest.raises(ValueError, match="context_size must be at least 2"):
+        next(batches)
+
+
+def test_concat_and_batch_sequences_accepts_begin_batch_token_with_context_size_2():
+    batches = list(
+        concat_and_batch_sequences(
+            tokens_iterator=iter([torch.tensor([5, 6, 7])]),
+            context_size=2,
+            begin_batch_token_id=0,
+        )
+    )
+    assert [batch.tolist() for batch in batches] == [[0, 5], [0, 6], [0, 7]]
+
+
 def test_concat_and_batch_sequences_can_ensure_everything_starts_with_bos():
     all_toks = torch.arange(19)
     seqs = [all_toks[:3], all_toks[3:10], all_toks[10:17], all_toks[17:]]

@@ -93,6 +93,17 @@ def concat_and_batch_sequences(
     """
     if context_size <= 0:
         raise ValueError("context_size must be positive")
+    if (
+        context_size == 1
+        and begin_batch_token_id is not None
+        and not disable_concat_sequences
+    ):
+        # The begin-batch token would fill the whole batch, so no sequence token
+        # could ever be consumed and the loop below would never terminate.
+        raise ValueError(
+            "context_size must be at least 2 when begin_batch_token_id is set, "
+            "since the begin-batch token would take the only slot in each batch"
+        )
 
     if disable_concat_sequences:
         if begin_batch_token_id is not None and begin_sequence_token_id is None:
