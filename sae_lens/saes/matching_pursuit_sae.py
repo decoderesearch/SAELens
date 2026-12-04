@@ -79,13 +79,14 @@ class MatchingPursuitSAE(SAE[MatchingPursuitSAEConfig]):
         Converts input x into feature activations.
         """
         sae_in = self.process_sae_in(x)
-        return _encode_matching_pursuit(
+        acts = _encode_matching_pursuit(
             sae_in,
             self.W_dec,
             self.cfg.residual_threshold,
             max_iterations=self.cfg.max_iterations,
             stop_on_duplicate_support=self.cfg.stop_on_duplicate_support,
         )
+        return self.hook_sae_acts_post(acts)
 
     @override
     @torch.no_grad()
@@ -215,7 +216,7 @@ class MatchingPursuitTrainingSAE(TrainingSAE[MatchingPursuitTrainingSAEConfig]):
             max_iterations=self.cfg.max_iterations,
             stop_on_duplicate_support=self.cfg.stop_on_duplicate_support,
         )
-        return acts, torch.zeros_like(acts)
+        return self.hook_sae_acts_post(acts), torch.zeros_like(acts)
 
     @override
     @torch.no_grad()
