@@ -273,6 +273,21 @@ def test_reset_sae_replaces_sae(model: HookedTransformer, hooked_sae: SAE):
     model.reset_saes()
 
 
+@pytest.mark.parametrize("detach", ["reset_saes", "replaced_by_add_sae"])
+def test_detached_sae_gets_its_own_hook_names_back(
+    model: HookedSAETransformer, detach: str
+):
+    sae = get_hooked_sae(model, "blocks.0.hook_mlp_out")
+    model.add_sae(sae)
+    if detach == "replaced_by_add_sae":
+        model.add_sae(get_hooked_sae(model, "blocks.0.hook_mlp_out"))
+    model.reset_saes()
+
+    assert {hook.name for hook in sae.hook_dict.values()} == set(sae.hook_dict)
+    _, cache = sae.run_with_cache(torch.randn(1, 2, sae.cfg.d_in))
+    assert "hook_sae_acts_post" in cache
+
+
 def test_reset_saes_removes_all_saes_by_default(
     model: HookedTransformer, list_of_hooked_saes: list[SAE]
 ):

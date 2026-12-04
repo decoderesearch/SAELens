@@ -557,6 +557,20 @@ class SAE(HookedRootModule, Generic[T_SAE_CONFIG], ABC):
 
         return self.hook_sae_output(sae_out)
 
+    @override
+    def run_with_cache(
+        self, *model_args: Any, **kwargs: Any
+    ) -> tuple[Any, dict[str, torch.Tensor]]:
+        """
+        Like `HookedRootModule.run_with_cache`, but the cache is always keyed by the
+        SAE's own hook names (e.g. "hook_sae_acts_post"). While the SAE is attached to
+        a model, its hook points are named by their path in the model (e.g.
+        "blocks.0.hook_mlp_out.hook_sae_acts_post"), which the cache would use instead.
+        """
+        out, cache = super().run_with_cache(*model_args, **kwargs)
+        own_names = {hook.name: name for name, hook in self.hook_dict.items()}
+        return out, {own_names.get(key, key): act for key, act in cache.items()}
+
     # override this in subclasses to modify the state_dict in-place before saving
     def process_state_dict_for_saving(self, state_dict: dict[str, Any]) -> None:
         pass

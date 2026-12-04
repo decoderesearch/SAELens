@@ -6,6 +6,7 @@ for the functionality it supports.
 
 from __future__ import annotations
 
+import copy
 from typing import TYPE_CHECKING
 
 import pytest
@@ -390,6 +391,45 @@ def test_run_with_saes_removes_saes_after(bridge_model: SAETransformerBridge) ->
     assert isinstance(original_logits, torch.Tensor)
     assert_not_close(logits, original_logits)
     assert len(bridge_model._acts_to_saes) == 0
+
+
+@pytest.mark.parametrize("detach", ["reset_saes", "replaced_by_add_sae"])
+def test_detached_sae_gets_its_own_hook_names_back(
+    bridge_model: SAETransformerBridge, detach: str
+) -> None:
+    sae = make_sae(bridge_model.cfg.d_model, "blocks.0.hook_mlp_out")
+    bridge_model.add_sae(sae)
+    if detach == "replaced_by_add_sae":
+        bridge_model.add_sae(
+            make_sae(bridge_model.cfg.d_model, "blocks.0.hook_mlp_out")
+        )
+    bridge_model.reset_saes()
+
+    assert {hook.name for hook in sae.hook_dict.values()} == set(sae.hook_dict)
+    _, cache = sae.run_with_cache(torch.randn(1, 2, sae.cfg.d_in))
+    assert "hook_sae_acts_post" in cache
+
+
+def test_sae_run_with_cache_uses_the_saes_own_hook_names_while_attached(
+    bridge_model: SAETransformerBridge,
+) -> None:
+    sae = make_sae(bridge_model.cfg.d_model, "blocks.0.hook_mlp_out")
+    never_attached_sae = copy.deepcopy(sae)
+    sae_in = torch.randn(1, 2, sae.cfg.d_in)
+    _, expected_cache = never_attached_sae.run_with_cache(sae_in)
+
+    bridge_model.add_sae(sae)
+    try:
+        _, sae_cache = sae.run_with_cache(sae_in)
+        _, model_cache = bridge_model.run_with_cache(PROMPT)
+    finally:
+        bridge_model.reset_saes()
+
+    assert set(sae_cache) == set(expected_cache)
+    assert_close(sae_cache["hook_sae_acts_post"], expected_cache["hook_sae_acts_post"])
+    # the model's cache still names the SAE's hooks by their path in the model
+    hook_path = bridge_model._resolve_hook_name("blocks.0.hook_mlp_out")
+    assert f"{hook_path}.hook_sae_acts_post" in model_cache
 
 
 def test_add_sae_with_use_error_term_flag(bridge_model: SAETransformerBridge) -> None:
