@@ -2,6 +2,7 @@
 Took the LR scheduler from my previous work: https://github.com/jbloomAus/DecisionTransformerInterpretability/blob/ee55df35cdb92e81d689c72fb9dd5a7252893363/src/decision_transformer/utils.py#L425
 """
 
+import math
 from typing import Any
 
 import torch.optim as optim
@@ -95,7 +96,9 @@ def _get_main_lr_scheduler(
     if scheduler_name == "cosineannealingwarmrestarts":
         return lr_scheduler.CosineAnnealingWarmRestarts(
             optimizer,
-            T_0=steps // num_cycles,
+            # Round up so leftover steps shorten the last cycle instead of
+            # starting an extra one at the peak learning rate.
+            T_0=math.ceil(steps / num_cycles),
             eta_min=lr_end,  # type: ignore
         )
     raise ValueError(f"Unsupported scheduler: {scheduler_name}")
