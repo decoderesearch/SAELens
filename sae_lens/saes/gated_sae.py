@@ -194,9 +194,8 @@ class GatedTrainingSAE(TrainingSAE[GatedTrainingSAEConfig]):
         sae_out: torch.Tensor,
     ) -> dict[str, torch.Tensor]:
         # Re-center the input if apply_b_dec_to_input is set
-        sae_in_centered = step_input.sae_in - (
-            self.b_dec * self.cfg.apply_b_dec_to_input
-        )
+        sae_in = self.run_time_activation_norm_fn_in(step_input.sae_in.to(self.dtype))
+        sae_in_centered = sae_in - (self.b_dec * self.cfg.apply_b_dec_to_input)
 
         # The gating pre-activation (pi_gate) for the auxiliary path
         pi_gate = sae_in_centered @ self.W_enc + self.b_gate
@@ -209,7 +208,9 @@ class GatedTrainingSAE(TrainingSAE[GatedTrainingSAEConfig]):
         )
 
         # Aux reconstruction: reconstruct x purely from gating path
-        via_gate_reconstruction = pi_gate_act @ self.W_dec + self.b_dec
+        via_gate_reconstruction = self.run_time_activation_norm_fn_out(
+            pi_gate_act @ self.W_dec + self.b_dec
+        )
         aux_recon_loss = (
             (via_gate_reconstruction - step_input.sae_in).pow(2).sum(dim=-1).mean()
         )
