@@ -204,7 +204,8 @@ def generate_random_correlation_matrix(
             the actual number of zero correlations.
         min_correlation_strength: Minimum absolute correlation strength for correlated pairs
         max_correlation_strength: Maximum absolute correlation strength for correlated pairs
-        seed: Random seed for reproducibility
+        seed: Random seed for reproducibility. Without one, the global torch RNG
+            is used, so each call draws a different matrix.
         device: Device to create the matrix on
         dtype: Data type for the matrix
 
@@ -222,10 +223,10 @@ def generate_random_correlation_matrix(
     if num_features <= 1:
         return torch.eye(num_features, device=device, dtype=dtype)
 
-    # Set random seed if provided
-    generator = torch.Generator(device=device)
+    # Without a seed, use the global RNG so each call draws a new matrix
+    generator = None
     if seed is not None:
-        generator.manual_seed(seed)
+        generator = torch.Generator(device=device).manual_seed(seed)
 
     # Get upper triangular indices (i < j)
     row_idx, col_idx = torch.triu_indices(num_features, num_features, offset=1)
@@ -295,7 +296,8 @@ def generate_random_low_rank_correlation_matrix(
             stronger correlations between features. Use 0 for no correlations (identity
             matrix). Should be small enough that rank * correlation_scale^2 < 1 to
             ensure valid diagonal terms.
-        seed: Random seed for reproducibility
+        seed: Random seed for reproducibility. Without one, the global torch RNG
+            is used, so each call draws a different matrix.
         device: Device to create tensors on
         dtype: Data type for tensors
 
@@ -314,10 +316,10 @@ def generate_random_low_rank_correlation_matrix(
     if correlation_scale < 0:
         raise ValueError("correlation_scale must be non-negative")
 
-    # Set random seed if provided
-    generator = torch.Generator(device=device)
+    # Without a seed, use the global RNG so each call draws a new matrix
+    generator = None
     if seed is not None:
-        generator.manual_seed(seed)
+        generator = torch.Generator(device=device).manual_seed(seed)
 
     # Generate random factor matrix
     # Each row has norm roughly sqrt(rank) * correlation_scale

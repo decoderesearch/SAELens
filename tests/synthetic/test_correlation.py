@@ -180,6 +180,11 @@ class TestGenerateRandomCorrelationMatrix:
         result2 = generate_random_correlation_matrix(num_features=5, seed=42)
         torch.testing.assert_close(result1, result2)
 
+    def test_calls_without_a_seed_draw_different_matrices(self):
+        result1 = generate_random_correlation_matrix(num_features=50)
+        result2 = generate_random_correlation_matrix(num_features=50)
+        assert not torch.equal(result1, result2)
+
     def test_is_symmetric(self):
         result = generate_random_correlation_matrix(num_features=5, seed=42)
         torch.testing.assert_close(result, result.T)
@@ -371,6 +376,11 @@ class TestGenerateRandomLowRankCorrelationMatrix:
             result1.correlation_factor, result2.correlation_factor
         )
         torch.testing.assert_close(result1.correlation_diag, result2.correlation_diag)
+
+    def test_calls_without_a_seed_draw_different_matrices(self):
+        result1 = generate_random_low_rank_correlation_matrix(num_features=100, rank=10)
+        result2 = generate_random_low_rank_correlation_matrix(num_features=100, rank=10)
+        assert not torch.equal(result1.correlation_factor, result2.correlation_factor)
 
     def test_respects_dtype_parameter(self):
         result = generate_random_low_rank_correlation_matrix(
