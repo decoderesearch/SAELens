@@ -97,7 +97,10 @@ def _tokenize_example(
             )
             example = [{"role": "user", "content": example}]
         return tokenize_with_chat_template(example, tokenizer)
-    return cast(torch.Tensor, tokenizer.encode(example, return_tensors="pt")[0])
+    return cast(
+        torch.Tensor,
+        tokenizer.encode(example, return_tensors="pt", add_special_tokens=False)[0],
+    )
 
 
 def pretokenize_dataset(
