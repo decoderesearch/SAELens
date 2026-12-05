@@ -12,7 +12,7 @@ import datasets
 import torch
 from datasets import Dataset, DatasetDict, IterableDataset, load_dataset
 from huggingface_hub import hf_hub_download
-from huggingface_hub.utils import HfHubHTTPError
+from huggingface_hub.utils import HfHubHTTPError, HFValidationError
 from requests import HTTPError
 from safetensors.torch import load_file, save_file
 from tqdm.auto import tqdm
@@ -1085,14 +1085,19 @@ def validate_pretokenized_dataset_tokenizer(
     """
     Helper to validate that the tokenizer used to pretokenize the dataset matches the model tokenizer.
     """
-    try:
-        tokenization_cfg_path = hf_hub_download(
-            dataset_path, "sae_lens.json", repo_type="dataset"
-        )
-    except HfHubHTTPError:
-        return
-    if tokenization_cfg_path is None:
-        return
+    if os.path.exists(dataset_path):
+        tokenization_cfg_path = os.path.join(dataset_path, "sae_lens.json")
+        if not os.path.isfile(tokenization_cfg_path):
+            return
+    else:
+        try:
+            tokenization_cfg_path = hf_hub_download(
+                dataset_path, "sae_lens.json", repo_type="dataset"
+            )
+        except (HfHubHTTPError, HFValidationError):
+            return
+        if tokenization_cfg_path is None:
+            return
     with open(tokenization_cfg_path) as f:
         tokenization_cfg = json.load(f)
     tokenizer_name = tokenization_cfg["tokenizer_name"]
