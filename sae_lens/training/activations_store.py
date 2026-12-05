@@ -1030,7 +1030,10 @@ class ActivationsStore:
         )
 
     def state_dict(self) -> dict[str, torch.Tensor]:
-        return {"n_dataset_processed": torch.tensor(self.n_dataset_processed)}
+        state = {"n_dataset_processed": torch.tensor(self.n_dataset_processed)}
+        if self.cached_activation_dataset is not None:
+            state["current_row_idx"] = torch.tensor(self.current_row_idx)
+        return state
 
     def save(self, file_path: str):
         """save the state dict to a file in safetensors format"""
@@ -1048,6 +1051,12 @@ class ActivationsStore:
         """Load the state dict from a file in safetensors format"""
 
         state_dict = load_file(file_path)
+
+        if (
+            "current_row_idx" in state_dict
+            and self.cached_activation_dataset is not None
+        ):
+            self.current_row_idx = int(state_dict["current_row_idx"].item())
 
         if "n_dataset_processed" in state_dict:
             target_n_dataset_processed = state_dict["n_dataset_processed"].item()
