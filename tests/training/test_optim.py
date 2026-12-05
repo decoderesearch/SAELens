@@ -199,6 +199,31 @@ def test_get_scheduler_cosineannealingwarmrestarts(optimizer: Adam):
     assert main_scheduler.eta_min == 0.05
 
 
+@pytest.mark.parametrize("warm_up_steps", [0, 3])
+def test_get_scheduler_cosineannealingwarmrestarts_does_not_restart_after_last_cycle(
+    optimizer: Adam, warm_up_steps: int
+):
+    training_steps = 16
+    scheduler = get_lr_scheduler(
+        "cosineannealingwarmrestarts",
+        optimizer,
+        lr=LR,
+        training_steps=training_steps,
+        lr_end=0.0,
+        num_cycles=2,
+        warm_up_steps=warm_up_steps,
+        decay_steps=0,
+    )
+    lrs = []
+    for _ in range(training_steps):
+        lrs.append(scheduler.get_last_lr()[0])
+        step(optimizer, scheduler)
+    main_lrs = lrs[warm_up_steps:]
+    restarts = sum(later > earlier for earlier, later in zip(main_lrs, main_lrs[1:]))
+    assert restarts == 1
+    assert lrs[-1] < LR / 2
+
+
 @pytest.mark.parametrize(
     "steps_taken, expected_value", [(0, 0.0), (4, 2.0), (10, 5.0), (20, 5.0)]
 )
