@@ -6,11 +6,12 @@ from collections.abc import Iterable
 from math import ceil
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 import torch
 from datasets import Array2D, Dataset, Features, Sequence, Value
+from huggingface_hub.utils import HFValidationError
 from safetensors.torch import load_file
 from transformers import AutoTokenizer
 
@@ -1338,3 +1339,24 @@ def test_validate_pretokenized_dataset_tokenizer_checks_the_metadata_of_a_local_
     )
     with pytest.raises(ValueError, match="does not match model tokenizer"):
         validate_pretokenized_dataset_tokenizer(str(tmp_path), model_tokenizer)
+
+
+@pytest.mark.parametrize(
+    "download_error",
+    [HFValidationError("bad repo id"), None],
+)
+def test_validate_pretokenized_dataset_tokenizer_does_nothing_without_hub_metadata(
+    ts_model: HookedTransformer,
+    monkeypatch: pytest.MonkeyPatch,
+    download_error: Exception | None,
+):
+    def fake_hf_hub_download(*_args: Any, **_kwargs: Any) -> None:
+        if download_error is not None:
+            raise download_error
+
+    monkeypatch.setattr(
+        "sae_lens.training.activations_store.hf_hub_download", fake_hf_hub_download
+    )
+    model_tokenizer = ts_model.tokenizer
+    assert model_tokenizer is not None
+    validate_pretokenized_dataset_tokenizer("not-a-local/dataset", model_tokenizer)
