@@ -116,6 +116,29 @@ class BatchTopKTrainingSAE(TopKTrainingSAE):
         return super().to(*args, **kwargs)
 
     @override
+    def _apply(self, *args: Any, **kwargs: Any) -> Self:
+        orig_threshold = self._buffers.get("topk_threshold")
+        out = super()._apply(*args, **kwargs)
+        # nn.Module.to(dtype=...) / .bfloat16() / .float() cast every float buffer,
+        # including during TrainingSAE.load_from_disk(), so restore the threshold dtype
+        # invariant from __init__ without losing precision from an intermediate downcast.
+        buf = self._buffers.get("topk_threshold")
+        if buf is not None:
+            target_dtype = (
+                torch.double
+                if device_supports_float64(buf.device.type)
+                else torch.float32
+            )
+            if buf.dtype != target_dtype:
+                if orig_threshold is not None and not orig_threshold.is_meta:
+                    self._buffers["topk_threshold"] = orig_threshold.to(
+                        device=buf.device, dtype=target_dtype
+                    )
+                else:
+                    self._buffers["topk_threshold"] = buf.to(dtype=target_dtype)
+        return out
+
+    @override
     def get_activation_fn(self) -> Callable[[torch.Tensor], torch.Tensor]:
         return BatchTopK(self.cfg.k)
 

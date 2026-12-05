@@ -11,7 +11,7 @@ from sae_lens.saes.batchtopk_sae import (
     BatchTopKTrainingSAEConfig,
 )
 from sae_lens.saes.jumprelu_sae import JumpReLUSAE
-from sae_lens.saes.sae import SAE, TrainStepInput
+from sae_lens.saes.sae import SAE, TrainingSAE, TrainStepInput
 from tests.helpers import (
     assert_close,
     assert_not_close,
@@ -247,6 +247,46 @@ def test_BatchTopKTrainingSAE_keeps_a_float64_threshold_on_cpu():
     cfg = build_batchtopk_sae_training_cfg(device="cpu")
     sae = BatchTopKTrainingSAE(cfg)
     assert sae.topk_threshold.dtype == torch.float64
+
+
+def test_BatchTopKTrainingSAE_keeps_float64_threshold_across_dtype_casts() -> None:
+    cfg = build_batchtopk_sae_training_cfg(device="cpu", dtype="float32")
+    sae = BatchTopKTrainingSAE(cfg)
+    exact_threshold = 1.000123456789
+    sae.topk_threshold = torch.tensor(exact_threshold, dtype=torch.float64)
+
+    for cast_fn in (
+        lambda: sae.to(dtype=torch.bfloat16),
+        sae.bfloat16,
+        sae.half,
+        sae.float,
+    ):
+        cast_fn()
+        assert sae.topk_threshold.dtype == torch.float64
+        assert sae.topk_threshold.item() == exact_threshold
+
+
+def test_BatchTopKTrainingSAE_keeps_float64_threshold_across_disk_roundtrip(
+    tmp_path: Path,
+) -> None:
+    cfg = build_batchtopk_sae_training_cfg(
+        device="cpu", dtype="bfloat16", topk_threshold_lr=0.01
+    )
+    sae = BatchTopKTrainingSAE(cfg)
+    exact_threshold = 1.000123456789
+    sae.topk_threshold = torch.tensor(exact_threshold, dtype=torch.float64)
+    sae.save_model(str(tmp_path))
+
+    loaded = TrainingSAE.load_from_disk(tmp_path, device="cpu")
+    assert isinstance(loaded, BatchTopKTrainingSAE)
+    assert loaded.W_enc.dtype == torch.bfloat16
+    assert loaded.topk_threshold.dtype == torch.float64
+    assert loaded.topk_threshold.item() == exact_threshold
+
+    # A bfloat16 threshold at 1.0 freezes under 0.01 EMA steps toward 1.2 (delta 0.002 < ULP/2).
+    for _ in range(100):
+        loaded.update_topk_threshold(torch.tensor([[1.2]]))
+    assert loaded.topk_threshold.item() > 1.12
 
 
 @pytest.mark.skipif(not torch.backends.mps.is_available(), reason="Needs MPS")

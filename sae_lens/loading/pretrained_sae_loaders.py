@@ -27,7 +27,11 @@ from sae_lens.loading.pretrained_saes_directory import (
     get_repo_id_and_folder_name,
 )
 from sae_lens.registry import get_sae_class
-from sae_lens.util import filter_valid_dataclass_fields, str_to_dtype
+from sae_lens.util import (
+    device_supports_float64,
+    filter_valid_dataclass_fields,
+    str_to_dtype,
+)
 
 LLM_METADATA_KEYS = {
     "model_name",
@@ -357,10 +361,20 @@ def read_sae_components_from_disk(
     if dtype is None:
         dtype = str_to_dtype(cfg_dict["dtype"])
 
+    target_device = torch.device(device)
+    supports_f64 = device_supports_float64(target_device.type)
+    open_device = str(target_device) if supports_f64 else "cpu"
     state_dict = {}
-    with safe_open(weight_path, framework="pt", device=device) as f:  # type: ignore
+    with safe_open(weight_path, framework="pt", device=open_device) as f:  # type: ignore
         for k in f.keys():  # noqa: SIM118
-            state_dict[k] = f.get_tensor(k).to(dtype=dtype)
+            tensor = f.get_tensor(k)
+            if k == "topk_threshold":
+                # BatchTopKTrainingSAE keeps topk_threshold in float64 (or float32 on
+                # devices without float64) so small EMA updates do not underflow.
+                threshold_dtype = torch.double if supports_f64 else torch.float32
+                state_dict[k] = tensor.to(device=target_device, dtype=threshold_dtype)
+            else:
+                state_dict[k] = tensor.to(device=target_device, dtype=dtype)
 
     # if bool and True, then it's the April update method of normalizing activations and hasn't been folded in.
     if "scaling_factor" in state_dict:
