@@ -15,7 +15,7 @@ from sae_lens.constants import (
     SAE_WEIGHTS_FILENAME,
     SPARSITY_FILENAME,
 )
-from sae_lens.saes.sae import SAE
+from sae_lens.saes.sae import SAE, TrainingSAE
 
 
 def upload_saes_to_huggingface(
@@ -130,6 +130,9 @@ def _upload_sae(api: HfApi, sae_path: Path, repo_id: str, sae_id: str, revision:
 
 
 def _build_sae_path(sae_ref: SAE[Any] | Path | str, tmp_dir: str) -> Path:
+    if isinstance(sae_ref, TrainingSAE):
+        sae_ref.save_inference_model(tmp_dir)
+        return Path(tmp_dir)
     if isinstance(sae_ref, SAE):
         sae_ref.save_model(tmp_dir)
         return Path(tmp_dir)
