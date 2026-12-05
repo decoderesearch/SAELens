@@ -558,6 +558,9 @@ class MultiSAETrainingRunner:
                 id=self.cfg.logger.wandb_id,
             )
 
+        if self.cfg.resume_from_checkpoint is not None:
+            self.activations_store.load_from_checkpoint(self.cfg.resume_from_checkpoint)
+
         data_provider: MultiHookDataProvider = (
             self.activations_store.get_multi_hook_data_loader()
         )
@@ -584,9 +587,6 @@ class MultiSAETrainingRunner:
                     f"Resuming from checkpoint: {self.cfg.resume_from_checkpoint}"
                 )
                 trainer.load_checkpoint(self.cfg.resume_from_checkpoint)
-                self.activations_store.load_from_checkpoint(
-                    self.cfg.resume_from_checkpoint
-                )
 
             saes = self._run_with_interruption_handling(trainer)
 
