@@ -1,13 +1,18 @@
 import json
 import warnings
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import numpy as np
 import pytest
 import torch
 from datasets import Dataset, IterableDataset
-from transformers import AutoTokenizer, PreTrainedTokenizerBase
+from tokenizers.processors import TemplateProcessing
+from transformers import (
+    AutoTokenizer,
+    PreTrainedTokenizerBase,
+    PreTrainedTokenizerFast,
+)
 
 from sae_lens import __version__
 from sae_lens.config import PretokenizeRunnerConfig
@@ -138,6 +143,44 @@ def test_pretokenize_dataset_dedupes_bos(
         ts_tokenizer.decode(tokenized_dataset["input_ids"][0])
         == "<|endoftext|>hello world<|endoftext|>hello world<|endoftext|>hello world<|endoftext|>"
     )
+
+
+@pytest.mark.parametrize(
+    ("sequence_separator_token", "expected_text"),
+    [
+        (None, "hello worldhello worldhello worldhello worldhello world"),
+        (
+            "eos",
+            "hello world<|endoftext|>hello world<|endoftext|>hello world<|endoftext|>hello",
+        ),
+    ],
+)
+def test_pretokenize_dataset_does_not_keep_special_tokens_added_by_the_tokenizer(
+    ts_tokenizer: PreTrainedTokenizerBase,
+    sequence_separator_token: Literal["eos"] | None,
+    expected_text: str,
+):
+    bos_token = cast(str, ts_tokenizer.bos_token)
+    bos_token_id = cast(int, ts_tokenizer.bos_token_id)
+    backend_tokenizer = cast(PreTrainedTokenizerFast, ts_tokenizer).backend_tokenizer
+    backend_tokenizer.post_processor = TemplateProcessing(
+        single=f"{bos_token} $A",
+        special_tokens=[(bos_token, bos_token_id)],
+    )
+    assert ts_tokenizer.encode("hello world")[0] == bos_token_id
+
+    dataset = Dataset.from_list([{"text": "hello world"}] * 30)
+    cfg = PretokenizeRunnerConfig(
+        context_size=10,
+        num_proc=1,
+        shuffle=False,
+        begin_batch_token=None,
+        sequence_separator_token=sequence_separator_token,
+        begin_sequence_token=None,
+    )
+
+    tokenized_dataset = cast(Any, pretokenize_dataset(dataset, ts_tokenizer, cfg))
+    assert ts_tokenizer.decode(tokenized_dataset["input_ids"][0]) == expected_text
 
 
 def test_pretokenize_dataset_can_shuffle(ts_tokenizer: PreTrainedTokenizerBase):
