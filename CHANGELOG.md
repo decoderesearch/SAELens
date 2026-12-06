@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v6.56.11 (2026-12-06)
+
+### Fix
+
+* fix: draw fresh correlation matrices when no seed is given (#828) ([`f3ba4d7`](https://github.com/decoderesearch/SAELens/commit/f3ba4d7862e211128baa7721e527640b268f3bb8))
+
 ## v6.56.10 (2026-12-06)
 
 ### Fix
