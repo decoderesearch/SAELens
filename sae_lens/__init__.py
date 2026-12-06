@@ -1,5 +1,5 @@
 # ruff: noqa: E402
-__version__ = "6.56.11"
+__version__ = "6.56.12"
 
 import logging
 from typing import TYPE_CHECKING

@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## v6.56.12 (2026-12-06)
+
+### Fix
+
+* fix: accept a local path for a pretokenized dataset (#823) ([`0009bc8`](https://github.com/decoderesearch/SAELens/commit/0009bc831c7091722b3d67105c6b03f54ade313d))
+
+* fix: raise a clear error when run_evals is given a transcoder (#833) ([`7d68f44`](https://github.com/decoderesearch/SAELens/commit/7d68f449d41c0696948638051d9888b16f0ce242))
+
+### Test
+
+* test: run the tiny-model eval tests on TransformerBridge too (#832) ([`c76a774`](https://github.com/decoderesearch/SAELens/commit/c76a774481a034fd3ca907e6dfa23049d7a8a034))
+
 ## v6.56.11 (2026-12-06)
 
 ### Fix
