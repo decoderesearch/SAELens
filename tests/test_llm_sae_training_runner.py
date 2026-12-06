@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 import torch
+from datasets import Dataset
 from safetensors.torch import load_file
 from transformers import AutoModelForCausalLM
 
@@ -214,6 +215,62 @@ def test_LanguageModelSAETrainingRunner_runs_with_prefetch_llm_batches(
     # activations store and buffered batches alive after training
     assert len(prefetchers) == 1
     assert not prefetchers[0]._thread.is_alive()
+
+
+def test_LanguageModelSAETrainingRunner_restores_the_activations_store_before_prefetching_when_resuming(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    ts_model: HookedTransformer,
+):
+    dataset = Dataset.from_list(
+        [{"text": f"the quick brown fox {i} jumps over"} for i in range(200)]
+    )
+
+    def build_cfg(**kwargs: Any) -> LanguageModelSAERunnerConfig[Any]:
+        return build_runner_cfg_for_arch(
+            d_in=64,
+            d_sae=128,
+            architecture="standard",
+            store_batch_size_prompts=2,
+            train_batch_size_tokens=4,
+            context_size=8,
+            n_sequences_in_buffer=2,
+            hook_name="blocks.0.hook_resid_post",
+            model_name=TINYSTORIES_MODEL,
+            n_checkpoints=0,
+            **kwargs,
+        )
+
+    first_cfg = build_cfg(
+        checkpoint_path=str(tmp_path), training_tokens=64, save_final_checkpoint=True
+    )
+    LanguageModelSAETrainingRunner(
+        first_cfg, override_model=ts_model, override_dataset=dataset
+    ).run()
+    checkpoint_path = next(tmp_path.glob("final_*"))
+    n_dataset_processed = load_file(checkpoint_path / ACTIVATIONS_STORE_STATE_FILENAME)[
+        "n_dataset_processed"
+    ].item()
+    assert n_dataset_processed > 0
+
+    resume_cfg = build_cfg(training_tokens=128, prefetch_llm_batches=True)
+    resume_cfg.resume_from_checkpoint = str(checkpoint_path)
+    runner = LanguageModelSAETrainingRunner(
+        resume_cfg, override_model=ts_model, override_dataset=dataset
+    )
+    n_dataset_processed_at_prefetch_start: list[int] = []
+    original_init = PrefetchingIterator.__init__
+
+    def record_and_init(self: PrefetchingIterator[Any], *args: Any, **kwargs: Any):
+        n_dataset_processed_at_prefetch_start.append(
+            runner.activations_store.n_dataset_processed
+        )
+        original_init(self, *args, **kwargs)
+
+    monkeypatch.setattr(PrefetchingIterator, "__init__", record_and_init)
+    runner.run()
+
+    assert n_dataset_processed_at_prefetch_start == [n_dataset_processed]
 
 
 class _CompiledCallable:

@@ -197,6 +197,9 @@ class LanguageModelSAETrainingRunner:
                 id=self.cfg.logger.wandb_id,
             )
 
+        if self.cfg.resume_from_checkpoint is not None:
+            self.activations_store.load_from_checkpoint(self.cfg.resume_from_checkpoint)
+
         data_provider: DataProvider = self.activations_store
         if self.cfg.prefetch_llm_batches:
             # Order matters: bool is a subclass of int, so check bool first.
@@ -224,9 +227,6 @@ class LanguageModelSAETrainingRunner:
                 )
                 trainer.load_trainer_state(self.cfg.resume_from_checkpoint)
                 self.sae.load_weights_from_checkpoint(self.cfg.resume_from_checkpoint)
-                self.activations_store.load_from_checkpoint(
-                    self.cfg.resume_from_checkpoint
-                )
 
             self._compile_sae_if_needed()
             sae = self.run_trainer_with_interruption_handling(trainer)

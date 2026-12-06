@@ -231,6 +231,52 @@ def test_multi_sae_runner_resume_from_checkpoint(
     assert (final_dir / "runner_cfg.json").exists()
 
 
+def test_multi_sae_runner_restores_the_activations_store_before_prefetching_when_resuming(
+    monkeypatch: pytest.MonkeyPatch,
+    ts_model: HookedTransformer,
+    dataset: Dataset,
+    tmp_path: Path,
+):
+    d_in = ts_model.cfg.d_model
+    cfg = _build_cfg(
+        saes={"a": _std_sae_cfg(d_in)},
+        hook_names="blocks.0.hook_mlp_out",
+        checkpoint_path=str(tmp_path / "ckpt"),
+        save_final_checkpoint=True,
+        training_tokens=64,
+    )
+    MultiSAETrainingRunner(cfg, override_model=ts_model, override_dataset=dataset).run()
+    final_dir = next(Path(cfg.checkpoint_path).glob("final_*"))  # type: ignore[arg-type]
+    n_dataset_processed = load_file(final_dir / "activations_store_state.safetensors")[
+        "n_dataset_processed"
+    ].item()
+    assert n_dataset_processed > 0
+
+    resume_cfg = _build_cfg(
+        saes={"a": _std_sae_cfg(d_in)},
+        hook_names="blocks.0.hook_mlp_out",
+        training_tokens=128,
+        resume_from_checkpoint=str(final_dir),
+        prefetch_llm_batches=True,
+    )
+    runner = MultiSAETrainingRunner(
+        resume_cfg, override_model=ts_model, override_dataset=dataset
+    )
+    n_dataset_processed_at_prefetch_start: list[int] = []
+    original_init = PrefetchingIterator.__init__
+
+    def record_and_init(self: PrefetchingIterator[Any], *args: Any, **kwargs: Any):
+        n_dataset_processed_at_prefetch_start.append(
+            runner.activations_store.n_dataset_processed
+        )
+        original_init(self, *args, **kwargs)
+
+    monkeypatch.setattr(PrefetchingIterator, "__init__", record_and_init)
+    runner.run()
+
+    assert n_dataset_processed_at_prefetch_start == [n_dataset_processed]
+
+
 def test_multi_sae_runner_config_validates_d_in_mismatch(ts_model: HookedTransformer):
     d_in = ts_model.cfg.d_model
     with pytest.raises(ValueError, match="must have the same d_in"):
