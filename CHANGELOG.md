@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## v6.56.9 (2026-12-06)
+
+### Fix
+
+* fix: resume cached activations from the checkpointed row (#824) ([`eb9601c`](https://github.com/decoderesearch/SAELens/commit/eb9601cc6317e512de2eba7fac0b2b1ee5ddf15d))
+
+* fix: restore the activations store before prefetching when resuming (#822) ([`7777433`](https://github.com/decoderesearch/SAELens/commit/77774339cf621fe52e627969a116a748875508cb))
+
+* fix: upload training SAE objects in their inference format (#821) ([`82f9cbe`](https://github.com/decoderesearch/SAELens/commit/82f9cbe35eaa82fc1a942cb1310cf91ee058ee64))
+
+* fix: reject begin_batch_token_id with context_size=1 instead of yielding batches forever (#820) ([`24c952c`](https://github.com/decoderesearch/SAELens/commit/24c952c907e73a22f07e3f7a051c6db07070460a))
+
 ## v6.56.8 (2026-12-04)
 
 ### Fix
