@@ -282,24 +282,6 @@ def test_run_evals_omits_feature_density_when_not_requested(
     assert feature_metrics == {}
 
 
-@pytest.mark.parametrize(
-    "architecture",
-    [
-        arch
-        for arch, (sae_class, _) in SAE_CLASS_REGISTRY.items()
-        if issubclass(sae_class, Transcoder)
-    ],
-)
-def test_run_evals_rejects_transcoders_before_running_the_model(architecture: str):
-    sae_class, _ = SAE_CLASS_REGISTRY[architecture]
-    transcoder = sae_class(build_sae_cfg_for_arch(architecture))
-    model = MagicMock()
-
-    with pytest.raises(ValueError, match="does not support transcoders"):
-        run_evals(transcoder, MagicMock(), model, ActivationScaler())
-    assert model.mock_calls == []
-
-
 @requires_hooked_transformer
 @pytest.mark.parametrize("n_batches", [0, -1])
 def test_run_evals_feature_density_requires_positive_batches(
@@ -2162,3 +2144,21 @@ def test_get_sparsity_and_variance_metrics_works_with_batchtopk_saes(
 
     # Check that l0 is close to k
     assert sparsity["l0"] == pytest.approx(2.0)
+
+
+@pytest.mark.parametrize(
+    "architecture",
+    [
+        arch
+        for arch, (sae_class, _) in SAE_CLASS_REGISTRY.items()
+        if issubclass(sae_class, Transcoder)
+    ],
+)
+def test_run_evals_rejects_transcoders_before_running_the_model(architecture: str):
+    sae_class, _ = SAE_CLASS_REGISTRY[architecture]
+    transcoder = sae_class(build_sae_cfg_for_arch(architecture))
+    model = MagicMock()
+
+    with pytest.raises(ValueError, match="does not support transcoders"):
+        run_evals(transcoder, MagicMock(), model, ActivationScaler())
+    assert model.mock_calls == []
