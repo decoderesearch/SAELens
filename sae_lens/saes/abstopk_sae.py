@@ -223,14 +223,6 @@ class AbsTopKTrainingSAE(TopKTrainingSAE):
         if dead_neuron_mask is None or (num_dead := int(dead_neuron_mask.sum())) == 0:
             return sae_out.new_tensor(0.0)
 
-        if self.cfg.normalize_activations in ("constant_norm_rescale", "layer_norm"):
-            raise ValueError(
-                "AbsTopK auxiliary loss does not support activation normalization "
-                f"(normalize_activations={self.cfg.normalize_activations!r}). "
-                "The aux loss reconstruction would be in normalized space while the "
-                "residual is in the original space, producing incorrect gradients."
-            )
-
         residual = (sae_in - sae_out).detach()
 
         # Heuristic from Appendix B.1 in the TopK paper

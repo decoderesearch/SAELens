@@ -6,13 +6,24 @@ import pytest
 import torch
 from sparsify import SparseCoder, SparseCoderConfig
 
-from sae_lens.registry import get_sae_class, get_sae_training_class
+from sae_lens.registry import (
+    SAE_TRAINING_CLASS_REGISTRY,
+    get_sae_class,
+    get_sae_training_class,
+)
 from sae_lens.saes.sae import SAE, TrainStepInput
-from sae_lens.saes.topk_sae import TopK, TopKSAE, TopKTrainingSAE, act_times_W_dec
+from sae_lens.saes.topk_sae import (
+    TopK,
+    TopKSAE,
+    TopKTrainingSAE,
+    TopKTrainingSAEConfig,
+    act_times_W_dec,
+)
 from sae_lens.training.activation_scaler import ActivationScaler
 from tests.helpers import (
     assert_close,
     assert_not_close,
+    build_sae_training_cfg_for_arch,
     build_topk_sae_cfg,
     build_topk_sae_training_cfg,
     correlated_activations,
@@ -120,26 +131,23 @@ def test_topk_aux_loss_does_not_use_b_dec_in_reconstruction(
 @pytest.mark.parametrize(
     "normalize_activations", ["constant_norm_rescale", "layer_norm"]
 )
-def test_topk_aux_loss_raises_with_activation_normalization(
-    normalize_activations: str,
+@pytest.mark.parametrize(
+    "architecture",
+    [
+        arch
+        for arch, (_, cfg_class) in SAE_TRAINING_CLASS_REGISTRY.items()
+        if issubclass(cfg_class, TopKTrainingSAEConfig)
+    ],
+)
+def test_topk_based_training_configs_reject_run_time_activation_normalization(
+    architecture: str, normalize_activations: str
 ):
-    cfg = build_topk_sae_training_cfg(
-        d_in=8,
-        d_sae=12,
-        k=4,
-        normalize_activations=normalize_activations,
-        device="cpu",
-    )
-    sae = TopKTrainingSAE(cfg)
-    random_params(sae)
-
-    sae_in = torch.randn(10, 8)
-    feature_acts, hidden_pre = sae.encode_with_hidden_pre(sae_in)
-    sae_out = sae.decode(feature_acts)
-    dead_neuron_mask = torch.ones(12, dtype=torch.bool)
-
-    with pytest.raises(ValueError, match="does not support activation normalization"):
-        sae.calculate_topk_aux_loss(sae_in, sae_out, hidden_pre, dead_neuron_mask)
+    with pytest.raises(ValueError, match="not supported for training TopK-based SAEs"):
+        build_sae_training_cfg_for_arch(
+            architecture, normalize_activations=normalize_activations
+        )
+    # inference TopK SAEs still support these modes, e.g. for loading pretrained SAEs
+    TopKSAE(build_topk_sae_cfg(normalize_activations=normalize_activations))
 
 
 def test_TopKSAE_save_and_load_from_pretrained(tmp_path: Path) -> None:
