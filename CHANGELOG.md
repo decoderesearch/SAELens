@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v6.56.13 (2026-12-06)
+
+### Fix
+
+* fix: keep BatchTopK&#39;s float64 threshold when loading with load_from_disk (#834) ([`1b83c68`](https://github.com/decoderesearch/SAELens/commit/1b83c68a56b9fc35a5e7b252921c5579a8763446))
+
 ## v6.56.12 (2026-12-06)
 
 ### Fix
