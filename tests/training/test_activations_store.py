@@ -1352,3 +1352,35 @@ def test_activations_store_chat_formatting_errors_with_no_valid_column(
 
     with pytest.raises(ValueError, match="must have a 'conversation'"):
         ActivationsStore.from_config(ts_model, cfg, override_dataset=dataset)
+
+
+def test_activations_store_loads_a_local_pretokenized_dataset_path(
+    ts_model: HookedTransformer, tmp_path: Path
+):
+    dataset = Dataset.from_dict(
+        {"input_ids": [list(range(i, i + 6)) for i in range(40)]}
+    )
+    dataset.to_parquet(str(tmp_path / "train.parquet"))
+    cfg = build_runner_cfg(
+        dataset_path=str(tmp_path),
+        is_dataset_tokenized=True,
+        context_size=6,
+        store_batch_size_prompts=4,
+    )
+
+    store = ActivationsStore.from_config(ts_model, cfg)
+
+    assert store.is_dataset_tokenized
+    assert store.get_batch_tokens().tolist() == [
+        list(range(i, i + 6)) for i in range(4)
+    ]
+
+
+def test_validate_pretokenized_dataset_tokenizer_checks_the_metadata_of_a_local_dataset(
+    ts_model: HookedTransformer, tmp_path: Path
+):
+    model_tokenizer = ts_model.tokenizer
+    assert model_tokenizer is not None
+    (tmp_path / "sae_lens.json").write_text('{"tokenizer_name": "facebook/opt-125m"}')
+    with pytest.raises(ValueError, match="does not match model tokenizer"):
+        validate_pretokenized_dataset_tokenizer(str(tmp_path), model_tokenizer)
