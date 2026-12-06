@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v6.56.15 (2026-12-06)
+
+### Fix
+
+* fix: reject constant_norm_rescale and layer_norm when training TopK-based SAEs (#835) ([`c9b3a53`](https://github.com/decoderesearch/SAELens/commit/c9b3a536aff848adbd30f0742288f3e44e7c8ec4))
+
 ## v6.56.14 (2026-12-06)
 
 ### Fix
