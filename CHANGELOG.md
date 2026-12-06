@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## v6.56.10 (2026-12-06)
+
+### Fix
+
+* fix: don&#39;t restart cosine warm restarts at peak LR after the last cycle (#827) ([`623e4b4`](https://github.com/decoderesearch/SAELens/commit/623e4b4fea7ad9e0fb0ca9b9d4578f356c35b8cf))
+
+* fix: cast and normalise the input in the gated auxiliary loss (#825) ([`e60e0ca`](https://github.com/decoderesearch/SAELens/commit/e60e0caec99ea0ef73d7504b117d996eb03119b7))
+
 ## v6.56.9 (2026-12-06)
 
 ### Fix
