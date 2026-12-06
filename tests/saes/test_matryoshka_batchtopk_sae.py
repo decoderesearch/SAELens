@@ -146,6 +146,53 @@ def test_MatryoshkaBatchTopKTrainingSAE_training_forward_pass_computes_inner_los
     assert output.losses["inner_mse_loss_8"].item() >= 0
 
 
+@pytest.mark.parametrize(
+    "normalize_activations", ["constant_norm_rescale", "layer_norm"]
+)
+def test_MatryoshkaBatchTopKTrainingSAE_inner_losses_undo_activation_normalization(
+    normalize_activations: str,
+):
+    d_in = 8
+    cfg = build_matryoshka_batchtopk_sae_training_cfg(
+        d_in=d_in,
+        d_sae=16,
+        k=4,
+        matryoshka_widths=[4, 8, 16],
+        normalize_activations=normalize_activations,
+        rescale_acts_by_decoder_norm=False,
+        apply_b_dec_to_input=False,
+    )
+    sae = MatryoshkaBatchTopKTrainingSAE(cfg)
+    random_params(sae)
+
+    sae_in = torch.randn(10, d_in) * 3 + 2
+    output = sae.training_forward_pass(
+        TrainStepInput(
+            sae_in=sae_in,
+            coefficients={},
+            dead_neuron_mask=None,
+            n_training_steps=0,
+            is_logging_step=False,
+        )
+    )
+
+    if normalize_activations == "constant_norm_rescale":
+        scale = sae_in.norm(dim=-1, keepdim=True) / d_in**0.5
+        shift = torch.zeros_like(scale)
+    else:
+        scale = sae_in.std(dim=-1, keepdim=True)
+        shift = sae_in.mean(dim=-1, keepdim=True)
+    for width in [4, 8]:
+        normalized_recons = (
+            output.feature_acts[:, :width] @ sae.W_dec[:width] + sae.b_dec
+        )
+        recons = normalized_recons * scale + shift
+        expected_loss = (recons - sae_in).pow(2).sum(dim=-1).mean()
+        assert output.losses[f"inner_mse_loss_{width}"].item() == pytest.approx(
+            expected_loss.item(), rel=1e-4
+        )
+
+
 def test_MatryoshkaBatchTopKTrainingSAE_training_forward_pass_adds_inner_losses_to_total_loss():
     cfg = build_matryoshka_batchtopk_sae_training_cfg(
         d_in=8,

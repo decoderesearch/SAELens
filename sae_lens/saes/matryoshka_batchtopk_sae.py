@@ -16,6 +16,9 @@ from sae_lens.saes.topk_sae import (
     calculate_topk_aux_acts,
 )
 
+# attributes run_time_activation_norm_fn_in sets and run_time_activation_norm_fn_out consumes
+_RUN_TIME_NORM_STATE = ("x_norm_coeff", "ln_mu", "ln_std")
+
 
 @dataclass
 class MatryoshkaBatchTopKTrainingSAEConfig(BatchTopKTrainingSAEConfig):
@@ -79,6 +82,17 @@ class MatryoshkaBatchTopKTrainingSAE(BatchTopKTrainingSAE):
         super().__init__(cfg, use_error_term)
         _validate_matryoshka_config(cfg)
 
+    @override
+    def decode(self, feature_acts: torch.Tensor) -> torch.Tensor:
+        # run_time_activation_norm_fn_out deletes the state that encode() stored for it,
+        # but each matryoshka level needs that state to undo the input normalization too.
+        self._norm_state = {
+            name: getattr(self, name)
+            for name in _RUN_TIME_NORM_STATE
+            if hasattr(self, name)
+        }
+        return super().decode(feature_acts)
+
     def _iterable_decode(
         self, feature_acts: torch.Tensor, include_outer_loss: bool = False
     ) -> Generator[tuple[int, torch.Tensor], None, None]:
@@ -103,6 +117,8 @@ class MatryoshkaBatchTopKTrainingSAE(BatchTopKTrainingSAE):
             else:
                 decoded = inner_feature_acts @ self.W_dec[prev_width:width] + decoded
             prev_width = width
+            for name, value in getattr(self, "_norm_state", {}).items():
+                setattr(self, name, value)
             yield width, self.run_time_activation_norm_fn_out(decoded)
 
     @override
