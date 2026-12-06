@@ -35,6 +35,7 @@ from sae_lens.evals import (
 )
 from sae_lens.load_model import load_model
 from sae_lens.loading.pretrained_saes_directory import PretrainedSAELookup
+from sae_lens.registry import SAE_CLASS_REGISTRY
 from sae_lens.saes.batchtopk_sae import (
     BatchTopKTrainingSAE,
 )
@@ -46,6 +47,7 @@ from sae_lens.saes.standard_sae import (
 )
 from sae_lens.saes.temporal_sae import TemporalSAE, TemporalSAEConfig
 from sae_lens.saes.topk_sae import TopKTrainingSAE
+from sae_lens.saes.transcoder import Transcoder
 from sae_lens.training.activation_scaler import ActivationScaler, ActivationWhitening
 from sae_lens.training.activations_store import ActivationsStore
 from sae_lens.transformer_lens_compat import HookedRootModule
@@ -56,6 +58,7 @@ from tests.helpers import (
     build_batchtopk_runner_cfg,
     build_runner_cfg,
     build_sae_cfg,
+    build_sae_cfg_for_arch,
     build_topk_runner_cfg,
     load_model_cached,
     load_model_copy,
@@ -2152,3 +2155,21 @@ def test_get_sparsity_and_variance_metrics_works_with_batchtopk_saes(
 
     # Check that l0 is close to k
     assert sparsity["l0"] == pytest.approx(2.0)
+
+
+@pytest.mark.parametrize(
+    "architecture",
+    [
+        arch
+        for arch, (sae_class, _) in SAE_CLASS_REGISTRY.items()
+        if issubclass(sae_class, Transcoder)
+    ],
+)
+def test_run_evals_rejects_transcoders_before_running_the_model(architecture: str):
+    sae_class, _ = SAE_CLASS_REGISTRY[architecture]
+    transcoder = sae_class(build_sae_cfg_for_arch(architecture))
+    model = MagicMock()
+
+    with pytest.raises(ValueError, match="does not support transcoders"):
+        run_evals(transcoder, MagicMock(), model, ActivationScaler())
+    assert model.mock_calls == []
