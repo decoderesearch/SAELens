@@ -19,6 +19,20 @@ LossPerToken = torch.Tensor
 Loss = SingleLoss | LossPerToken
 
 
+def resolve_bridge_hook_name(model: TransformerBridge, hook_name: str) -> str:
+    """Resolve a Bridge hook alias to the key used by its activation cache."""
+    aliases: dict[str, Any] = {
+        **model.hook_aliases,
+        **model._collect_hook_aliases_from_registry(),
+    }
+    resolved = aliases.get(hook_name, hook_name)
+    if isinstance(resolved, list):
+        return next(
+            (name for name in resolved if name in model._hook_registry), hook_name
+        )
+    return resolved if isinstance(resolved, str) else hook_name
+
+
 class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-call]
     """A TransformerBridge subclass that supports attaching SAEs.
 
@@ -96,18 +110,7 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         priority-ordered fallback lists like ``hook_embed ->
         ['embed_ln.hook_out', 'embed.hook_out']``.
         """
-        # Combine static and dynamic aliases
-        aliases: dict[str, Any] = {
-            **self.hook_aliases,
-            **self._collect_hook_aliases_from_registry(),
-        }
-        resolved = aliases.get(hook_name, hook_name)
-        if isinstance(resolved, list):
-            # Like TransformerBridge, use the first hook in the list the model has
-            return next(
-                (name for name in resolved if name in self._hook_registry), hook_name
-            )
-        return resolved if isinstance(resolved, str) else hook_name
+        return resolve_bridge_hook_name(self, hook_name)
 
     def get_sae_hook_name(
         self, sae: SAE[Any], internal: str = "hook_sae_acts_post"

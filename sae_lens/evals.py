@@ -6,9 +6,8 @@ import re
 import subprocess
 import sys
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from functools import partial
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any, Iterable
@@ -17,8 +16,10 @@ import einops
 import pandas as pd
 import torch
 from tqdm.auto import tqdm
+from transformer_lens.model_bridge import TransformerBridge
 
 from sae_lens.analysis.compat import default_model_class_name
+from sae_lens.analysis.sae_transformer_bridge import resolve_bridge_hook_name
 from sae_lens.load_model import load_model
 from sae_lens.loading.pretrained_saes_directory import get_pretrained_saes_directory
 from sae_lens.saes.sae import SAE
@@ -439,6 +440,19 @@ class ExplainedVarianceCalculator:
         return 1.0 - mse / total_variance
 
 
+_ATTENTION_HEAD_HOOKS = ("hook_q", "hook_k", "hook_v", "hook_z")
+
+
+def _select_hook_activations(
+    activations: torch.Tensor, hook_name: str, head_index: int | None
+) -> torch.Tensor:
+    if head_index is not None:
+        return activations[:, :, head_index]
+    if any(name in hook_name for name in _ATTENTION_HEAD_HOOKS):
+        return activations.flatten(-2, -1)
+    return activations
+
+
 def get_sparsity_and_variance_metrics(
     sae: SAE[Any],
     model: HookedRootModule,
@@ -456,6 +470,23 @@ def get_sparsity_and_variance_metrics(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     hook_name = sae.cfg.metadata.hook_name
     hook_head_index = sae.cfg.metadata.hook_head_index
+    hook_name_out = sae.cfg.metadata.get("hook_name_out") or hook_name
+    separate_output = hook_name_out != hook_name
+    names_filter = [hook_name]
+    stop_at_layer = extract_stop_at_layer_from_tlens_hook_name(hook_name)
+    input_cache_key = hook_name
+    output_cache_key = hook_name_out
+    if separate_output:
+        if isinstance(model, TransformerBridge):
+            input_cache_key = resolve_bridge_hook_name(model, hook_name)
+            output_cache_key = resolve_bridge_hook_name(model, hook_name_out)
+        names_filter = [input_cache_key, output_cache_key]
+        output_stop = extract_stop_at_layer_from_tlens_hook_name(hook_name_out)
+        stop_at_layer = (
+            max(stop_at_layer, output_stop)
+            if stop_at_layer is not None and output_stop is not None
+            else None
+        )
 
     metric_dict = {}
 
@@ -505,20 +536,21 @@ def get_sparsity_and_variance_metrics(
         _, cache = model.run_with_cache(
             batch_tokens,
             prepend_bos=False,
-            names_filter=[hook_name],
-            stop_at_layer=extract_stop_at_layer_from_tlens_hook_name(hook_name),
+            names_filter=names_filter,
+            stop_at_layer=stop_at_layer,
             **model_kwargs,
         )
 
-        # we would include hook z, except that we now have base SAE's
-        # which will do their own reshaping for hook z.
-        has_head_dim_key_substrings = ["hook_q", "hook_k", "hook_v", "hook_z"]
-        if hook_head_index is not None:
-            original_act = cache[hook_name][:, :, hook_head_index]
-        elif any(substring in hook_name for substring in has_head_dim_key_substrings):
-            original_act = cache[hook_name].flatten(-2, -1)
-        else:
-            original_act = cache[hook_name]
+        original_act = _select_hook_activations(
+            cache[input_cache_key], hook_name, hook_head_index
+        )
+        target_act = original_act
+        if separate_output:
+            target_act = _select_hook_activations(
+                cache[output_cache_key],
+                hook_name_out,
+                sae.cfg.metadata.get("hook_head_index_out"),
+            )
 
         # normalise if necessary (necessary in training only, otherwise we should fold the scaling in)
         original_act_scaled = activation_scaler.scale(original_act)
@@ -528,14 +560,14 @@ def get_sparsity_and_variance_metrics(
         # TemporalSAE adds codes predicted from context that decode() can't see
         sae_input = original_act_scaled.to(sae.device)
         sae_feature_activations = sae.encode(sae_input)
-        sae_out_scaled = sae(sae_input).to(original_act_scaled.device)
+        sae_out_scaled = sae(sae_input).to(target_act.device)
         if sae_feature_activations.is_sparse:
             sae_feature_activations = sae_feature_activations.to_dense()
         del cache
 
         sae_out = activation_scaler.unscale(sae_out_scaled)
 
-        flattened_sae_input = einops.rearrange(original_act, "b ctx d -> (b ctx) d")
+        flattened_target = einops.rearrange(target_act, "b ctx d -> (b ctx) d")
         flattened_sae_feature_acts = einops.rearrange(
             sae_feature_activations, "b ctx d -> (b ctx) d"
         )
@@ -543,9 +575,7 @@ def get_sparsity_and_variance_metrics(
 
         # TODO: Clean this up.
         # apply mask.
-        flattened_sae_input = flattened_sae_input[
-            flattened_mask.to(flattened_sae_input.device)
-        ]
+        flattened_target = flattened_target[flattened_mask.to(flattened_target.device)]
         flattened_sae_feature_acts = flattened_sae_feature_acts[
             flattened_mask.to(flattened_sae_feature_acts.device)
         ]
@@ -555,15 +585,16 @@ def get_sparsity_and_variance_metrics(
 
         # Promote before squaring or reducing: float16 squared norms overflow
         # above 65504, and bfloat16 results are too coarse to compare SAEs.
-        flattened_sae_input = flattened_sae_input.to(
-            torch.promote_types(flattened_sae_input.dtype, torch.float32)
+        flattened_target = flattened_target.to(
+            torch.promote_types(flattened_target.dtype, torch.float32)
         )
         flattened_sae_out = flattened_sae_out.to(
             torch.promote_types(flattened_sae_out.dtype, torch.float32)
         )
 
         if compute_l2_norms:
-            l2_norm_in = torch.norm(flattened_sae_input, dim=-1)
+            # For a transcoder, the reference is the true output activation.
+            l2_norm_in = torch.norm(flattened_target, dim=-1)
             l2_norm_out = torch.norm(flattened_sae_out, dim=-1)
             l2_norm_in_for_div = l2_norm_in.clone()
             l2_norm_in_for_div[torch.abs(l2_norm_in_for_div) < 0.0001] = 1
@@ -572,7 +603,7 @@ def get_sparsity_and_variance_metrics(
             # Equation 10 from https://arxiv.org/abs/2404.16014
             # https://github.com/saprmarks/dictionary_learning/blob/main/evaluation.py
             x_hat_norm_squared = torch.norm(flattened_sae_out, dim=-1) ** 2
-            x_dot_x_hat = (flattened_sae_input * flattened_sae_out).sum(dim=-1)
+            x_dot_x_hat = (flattened_target * flattened_sae_out).sum(dim=-1)
             total_x_hat_norm_squared += safe_to(
                 x_hat_norm_squared.sum(), "cpu", torch.float64
             )
@@ -601,24 +632,22 @@ def get_sparsity_and_variance_metrics(
 
         if compute_variance_metrics:
             resid_sum_of_squares = (
-                (flattened_sae_input - flattened_sae_out).pow(2).sum(dim=-1)
+                (flattened_target - flattened_sae_out).pow(2).sum(dim=-1)
             )
 
             # Explained variance (old, incorrect, formula)
             batched_variance_sum = (
-                (flattened_sae_input - flattened_sae_input.mean(dim=0))
-                .pow(2)
-                .sum(dim=-1)
+                (flattened_target - flattened_target.mean(dim=0)).pow(2).sum(dim=-1)
             )
             explained_variance_legacy = 1 - resid_sum_of_squares / batched_variance_sum
             metric_dict["explained_variance_legacy"].append(explained_variance_legacy)
             explained_variance_calc.add_batch(
-                sae_output=flattened_sae_out, hidden_acts=flattened_sae_input
+                sae_output=flattened_sae_out, hidden_acts=flattened_target
             )
 
             # F.cosine_similarity returns 0 (not NaN) when either vector has zero norm
             cossim = torch.nn.functional.cosine_similarity(
-                flattened_sae_input, flattened_sae_out, dim=-1
+                flattened_target, flattened_sae_out, dim=-1
             )
 
             # Per-token squared reconstruction error ||x - x_hat||^2, averaged
@@ -688,10 +717,16 @@ def get_recons_loss(
     hook_name: str | None = None,
 ) -> dict[str, Any]:
     hook_name = hook_name or sae.cfg.metadata.hook_name
-    head_index = sae.cfg.metadata.hook_head_index
 
     if hook_name is None:
         raise ValueError("hook_name must be provided")
+
+    hook_name_out = sae.cfg.metadata.get("hook_name_out") or hook_name
+    separate_output = hook_name_out != hook_name
+    output_has_heads = any(name in hook_name_out for name in _ATTENTION_HEAD_HOOKS)
+    output_head_index = sae.cfg.metadata.hook_head_index if output_has_heads else None
+    if separate_output:
+        output_head_index = sae.cfg.metadata.get("hook_head_index_out")
 
     original_logits, original_ce_loss = model(
         batch_tokens, return_type="both", loss_per_token=True, **model_kwargs
@@ -713,36 +748,42 @@ def get_recons_loss(
 
     metrics = {}
 
-    # TODO(tomMcGrath): the rescaling below is a bit of a hack and could probably be tidied up
-    def standard_replacement_hook(activations: torch.Tensor, hook: Any):  # noqa: ARG001
-        original_device = activations.device
-        activations = activations.to(sae.device)
+    captured_input: torch.Tensor | None = None
 
-        # Handle rescaling if SAE expects it
-        scaled_activations = activation_scaler.scale(activations)
+    def capture_input(activations: torch.Tensor, hook: Any) -> None:  # noqa: ARG001
+        nonlocal captured_input
+        captured_input = _select_hook_activations(
+            activations, hook_name, sae.cfg.metadata.hook_head_index
+        )
+
+    def replacement_hook(activations: torch.Tensor, hook: Any) -> torch.Tensor:  # noqa: ARG001
+        nonlocal captured_input
+        target = _select_hook_activations(
+            activations, hook_name_out, output_head_index
+        ).to(sae.device)
+        sae_input = target
+        if separate_output:
+            if captured_input is None:
+                raise RuntimeError(f"Hook {hook_name_out} fired before {hook_name}")
+            sae_input = captured_input
+            captured_input = None
 
         # forward() rather than decode(encode()) so architectures that add terms
         # in forward() (e.g. TemporalSAE's predicted codes) are reconstructed fully
-        new_activations = sae(scaled_activations).to(activations.dtype)
-
-        # Unscale if activations were scaled prior to going into the SAE
+        new_activations = sae(activation_scaler.scale(sae_input.to(sae.device))).to(
+            target.dtype
+        )
         new_activations = activation_scaler.unscale(new_activations)
+        new_activations = torch.where(mask[..., None], new_activations, target)
+        new_activations = new_activations.to(activations.device)
 
-        new_activations = torch.where(mask[..., None], new_activations, activations)
-
-        return new_activations.to(original_device)
-
-    def all_head_replacement_hook(activations: torch.Tensor, hook: Any):
-        return standard_replacement_hook(activations.flatten(-2, -1), hook).reshape(
-            activations.shape
-        )
-
-    def single_head_replacement_hook(activations: torch.Tensor, hook: Any):
-        activations = activations.clone()
-        activations[:, :, head_index] = standard_replacement_hook(
-            activations[:, :, head_index], hook
-        )
-        return activations
+        if output_head_index is not None:
+            activations = activations.clone()
+            activations[:, :, output_head_index] = new_activations
+            return activations
+        if output_has_heads:
+            return new_activations.reshape(activations.shape)
+        return new_activations
 
     # The ablation baseline zeroes the same positions the SAE replaces, so excluded
     # tokens (e.g. BOS) keep their original activations in both runs.
@@ -754,29 +795,29 @@ def get_recons_loss(
 
     def single_head_zero_ablate_hook(activations: torch.Tensor, hook: Any):  # noqa: ARG001
         activations = activations.clone()
-        activations[:, :, head_index] = standard_zero_ablate_hook(
-            activations[:, :, head_index], hook
+        activations[:, :, output_head_index] = standard_zero_ablate_hook(
+            activations[:, :, output_head_index], hook
         )
         return activations
 
-    # we would include hook z, except that we now have base SAE's
-    # which will do their own reshaping for hook z.
-    has_head_dim_key_substrings = ["hook_q", "hook_k", "hook_v", "hook_z"]
-    if any(substring in hook_name for substring in has_head_dim_key_substrings):
-        if head_index is None:
-            replacement_hook = all_head_replacement_hook
-            zero_ablate_hook = standard_zero_ablate_hook
-        else:
-            replacement_hook = single_head_replacement_hook
-            zero_ablate_hook = single_head_zero_ablate_hook
-    else:
-        replacement_hook = standard_replacement_hook
-        zero_ablate_hook = standard_zero_ablate_hook
+    zero_ablate_hook = (
+        standard_zero_ablate_hook
+        if output_head_index is None
+        else single_head_zero_ablate_hook
+    )
+    capture_hooks: list[tuple[str, Callable[..., None]]] = []
+    input_hook = hook_name
+    output_hook = hook_name_out
+    if separate_output:
+        if isinstance(model, TransformerBridge):
+            input_hook = resolve_bridge_hook_name(model, hook_name)
+            output_hook = resolve_bridge_hook_name(model, hook_name_out)
+        capture_hooks.append((input_hook, capture_input))
 
     recons_logits, recons_ce_loss = model.run_with_hooks(
         batch_tokens,
         return_type="both",
-        fwd_hooks=[(hook_name, partial(replacement_hook))],
+        fwd_hooks=[*capture_hooks, (output_hook, replacement_hook)],
         loss_per_token=True,
         **model_kwargs,
     )
@@ -784,7 +825,7 @@ def get_recons_loss(
     zero_abl_logits, zero_abl_ce_loss = model.run_with_hooks(
         batch_tokens,
         return_type="both",
-        fwd_hooks=[(hook_name, zero_ablate_hook)],
+        fwd_hooks=[(output_hook, zero_ablate_hook)],
         loss_per_token=True,
         **model_kwargs,
     )

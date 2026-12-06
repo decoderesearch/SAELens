@@ -46,6 +46,12 @@ from sae_lens.saes.standard_sae import (
 )
 from sae_lens.saes.temporal_sae import TemporalSAE, TemporalSAEConfig
 from sae_lens.saes.topk_sae import TopKTrainingSAE
+from sae_lens.saes.transcoder import (
+    SkipTranscoder,
+    SkipTranscoderConfig,
+    Transcoder,
+    TranscoderConfig,
+)
 from sae_lens.training.activation_scaler import ActivationScaler, ActivationWhitening
 from sae_lens.training.activations_store import ActivationsStore
 from sae_lens.transformer_lens_compat import HookedRootModule
@@ -435,6 +441,123 @@ def test_run_evals_temporal_sae_uses_full_reconstruction():
     )
 
 
+@pytest.mark.skipif(
+    not hasattr(TransformerBridge, "boot_native"),
+    reason="TransformerBridge.boot_native requires a newer transformer-lens",
+)
+@pytest.mark.parametrize("use_skip_connection", [False, True])
+@torch.no_grad()
+def test_run_evals_transcoder_scores_and_replaces_output_hook(
+    use_skip_connection: bool,
+):
+    input_hook = "blocks.0.mlp.hook_in"
+    model = SAETransformerBridge.boot_native(
+        dict(
+            n_layers=2,
+            d_model=16,
+            d_mlp=32,
+            n_ctx=8,
+            d_head=8,
+            n_heads=2,
+            d_vocab=20,
+            act_fn="relu",
+        ),
+        device="cpu",
+    )
+    if use_skip_connection:
+        output_hook = "blocks.1.mlp.out.hook_in"
+        sae = SkipTranscoder(
+            SkipTranscoderConfig(
+                d_in=16,
+                d_sae=8,
+                d_out=32,
+                apply_b_dec_to_input=False,
+                metadata=SAEMetadata(hook_name=input_hook, hook_name_out=output_hook),
+            )
+        )
+    else:
+        output_hook = "blocks.0.mlp.hook_out"
+        sae = Transcoder(
+            TranscoderConfig(
+                d_in=16,
+                d_sae=8,
+                d_out=16,
+                apply_b_dec_to_input=False,
+                metadata=SAEMetadata(
+                    hook_name=input_hook, hook_name_out="blocks.0.hook_mlp_out"
+                ),
+            )
+        )
+    tokens = torch.tensor([[0, 2, 3, 4], [5, 1, 0, 6]])
+    store = MagicMock(spec=ActivationsStore, context_size=tokens.shape[1])
+    store.get_batch_tokens.return_value = tokens
+    included = tokens != 0
+    scaler = ActivationScaler(2.0)
+    _, cache = model.run_with_cache(tokens, names_filter=[input_hook, output_hook])
+    input_act = scaler.scale(cache[input_hook])
+    target = cache[output_hook]
+    prediction = scaler.unscale(sae(input_act))
+
+    def replace_included_tokens(activations: torch.Tensor, hook: Any):  # noqa: ARG001
+        return torch.where(included[..., None], prediction, activations)
+
+    def zero_included_tokens(activations: torch.Tensor, hook: Any):  # noqa: ARG001
+        return torch.where(included[..., None], 0, activations)
+
+    expected_ce = (
+        model.run_with_hooks(
+            tokens,
+            return_type="loss",
+            loss_per_token=True,
+            fwd_hooks=[(output_hook, replace_included_tokens)],
+        )[included[:, :-1]]
+        .double()
+        .mean()
+        .item()
+    )
+    expected_ablation_ce = (
+        model.run_with_hooks(
+            tokens,
+            return_type="loss",
+            loss_per_token=True,
+            fwd_hooks=[(output_hook, zero_included_tokens)],
+        )[included[:, :-1]]
+        .double()
+        .mean()
+        .item()
+    )
+
+    metrics, _ = run_evals(
+        sae=sae,
+        activation_store=store,
+        model=cast(HookedRootModule, model),
+        activation_scaler=scaler,
+        eval_config=EvalConfig(
+            batch_size_prompts=2,
+            n_eval_reconstruction_batches=1,
+            n_eval_sparsity_variance_batches=1,
+            compute_ce_loss=True,
+            compute_l2_norms=True,
+            compute_variance_metrics=True,
+            compute_sparsity_metrics=True,
+        ),
+        exclude_special_tokens=[0],
+    )
+
+    performance = metrics["model_performance_preservation"]
+    assert performance["ce_loss_with_sae"] == pytest.approx(expected_ce)
+    assert performance["ce_loss_with_ablation"] == pytest.approx(expected_ablation_ce)
+    assert metrics["reconstruction_quality"]["mse"] == pytest.approx(
+        (target[included] - prediction[included]).square().sum(dim=-1).mean().item()
+    )
+    assert metrics["shrinkage"]["l2_norm_in"] == pytest.approx(
+        target[included].norm(dim=-1).mean().item()
+    )
+    assert metrics["sparsity"]["l1"] == pytest.approx(
+        sae.encode(input_act)[included].abs().sum(dim=-1).mean().item()
+    )
+
+
 def test_run_evals_base_sae(
     base_sae: SAE[Any],
     activation_store: ActivationsStore,
@@ -558,8 +681,7 @@ def test_reconstruction_preserves_excluded_tokens_and_other_heads(
         return torch.zeros_like(x)
 
     sae = MagicMock()
-    sae.cfg.metadata.hook_name = hook_name
-    sae.cfg.metadata.hook_head_index = head_index
+    sae.cfg.metadata = SAEMetadata(hook_name=hook_name, hook_head_index=head_index)
     sae.device = torch.device("cpu")
     sae.encode.side_effect = encode
     sae.decode.side_effect = lambda x: torch.full_like(x, 6.0)
@@ -614,8 +736,7 @@ def test_zero_ablation_preserves_excluded_tokens_and_other_heads(
         activations = activations.reshape(2, 3, 2, 2)
 
     sae = MagicMock()
-    sae.cfg.metadata.hook_name = hook_name
-    sae.cfg.metadata.hook_head_index = head_index
+    sae.cfg.metadata = SAEMetadata(hook_name=hook_name, hook_head_index=head_index)
     sae.device = torch.device("cpu")
     sae.encode.side_effect = torch.zeros_like
     sae.decode.side_effect = torch.zeros_like
@@ -659,8 +780,7 @@ def test_run_evals_reconstructs_and_scores_only_non_excluded_tokens(
     included = tokens != 0
 
     sae = MagicMock()
-    sae.cfg.metadata.hook_name = hook_name
-    sae.cfg.metadata.hook_head_index = None
+    sae.cfg.metadata = SAEMetadata(hook_name=hook_name)
     sae.device = torch.device("cpu")
     sae.encode.side_effect = lambda x: x
     sae.decode.side_effect = torch.zeros_like
@@ -711,8 +831,7 @@ def test_identity_reconstruction_preserves_predictions_with_excluded_tokens():
         )
     )
     sae = MagicMock()
-    sae.cfg.metadata.hook_name = "blocks.0.hook_resid_pre"
-    sae.cfg.metadata.hook_head_index = None
+    sae.cfg.metadata = SAEMetadata(hook_name="blocks.0.hook_resid_pre")
     sae.device = torch.device("cpu")
     sae.encode.side_effect = lambda x: x
     sae.decode.side_effect = lambda x: x
@@ -1343,8 +1462,7 @@ def test_density_mask_is_only_allocated_when_requested(compute_density: bool):
     )
     sae = MagicMock()
     sae.cfg.d_sae = features.shape[-1]
-    sae.cfg.metadata.hook_name = hook_name
-    sae.cfg.metadata.hook_head_index = None
+    sae.cfg.metadata = SAEMetadata(hook_name=hook_name)
     sae.device = torch.device("cpu")
     sae.encode.return_value = features
     sae.decode.return_value = inputs * 0.5
