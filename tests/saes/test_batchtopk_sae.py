@@ -11,7 +11,7 @@ from sae_lens.saes.batchtopk_sae import (
     BatchTopKTrainingSAEConfig,
 )
 from sae_lens.saes.jumprelu_sae import JumpReLUSAE
-from sae_lens.saes.sae import SAE, TrainStepInput
+from sae_lens.saes.sae import SAE, TrainingSAE, TrainStepInput
 from tests.helpers import (
     assert_close,
     assert_not_close,
@@ -247,6 +247,28 @@ def test_BatchTopKTrainingSAE_keeps_a_float64_threshold_on_cpu():
     cfg = build_batchtopk_sae_training_cfg(device="cpu")
     sae = BatchTopKTrainingSAE(cfg)
     assert sae.topk_threshold.dtype == torch.float64
+
+
+def test_BatchTopKTrainingSAE_load_from_disk_keeps_a_float64_threshold(
+    tmp_path: Path,
+):
+    sae = BatchTopKTrainingSAE(
+        build_batchtopk_sae_training_cfg(dtype="bfloat16", topk_threshold_lr=0.01)
+    )
+    sae.topk_threshold = torch.tensor(1.0, dtype=torch.float64)
+    sae.save_model(str(tmp_path))
+
+    loaded = TrainingSAE.load_from_disk(tmp_path, device="cpu")
+
+    assert isinstance(loaded, BatchTopKTrainingSAE)
+    assert loaded.W_enc.dtype == torch.bfloat16
+    assert loaded.topk_threshold.dtype == torch.float64
+    # in bfloat16, most of these 0.01-weighted updates would round away
+    target = torch.tensor([[1.2]])
+    for _ in range(100):
+        loaded.update_topk_threshold(target)
+    expected = target.item() + (1.0 - target.item()) * 0.99**100
+    assert loaded.topk_threshold.item() == pytest.approx(expected)
 
 
 @pytest.mark.skipif(not torch.backends.mps.is_available(), reason="Needs MPS")

@@ -579,6 +579,11 @@ class SAE(HookedRootModule, Generic[T_SAE_CONFIG], ABC):
     def process_state_dict_for_loading(self, state_dict: dict[str, Any]) -> None:
         pass
 
+    # override this in subclasses to adjust the SAE once its weights are loaded and it
+    # has been cast to its dtype and device, e.g. to restore a buffer's own dtype
+    def process_after_loading(self) -> None:
+        pass
+
     def fold_W_dec_norm(self):
         """Fold decoder norms into encoder."""
         self.fold_and_get_W_dec_norm()
@@ -673,6 +678,7 @@ class SAE(HookedRootModule, Generic[T_SAE_CONFIG], ABC):
         # the loaders should already handle the dtype / device conversion
         # but this is a fallback to guarantee the SAE is on the correct device and dtype
         sae = sae.to(dtype=str_to_dtype(sae_cfg.dtype), device=device)
+        sae.process_after_loading()
         if fold_W_dec_norm:
             sae.fold_W_dec_norm()
         return sae
@@ -816,6 +822,7 @@ class SAE(HookedRootModule, Generic[T_SAE_CONFIG], ABC):
         # the loaders should already handle the dtype / device conversion
         # but this is a fallback to guarantee the SAE is on the correct device and dtype
         sae = sae.to(dtype=str_to_dtype(dtype), device=device)
+        sae.process_after_loading()
         if fold_W_dec_norm:
             sae.fold_W_dec_norm()
         return (
@@ -1201,6 +1208,7 @@ class TrainingSAE(SAE[T_TRAINING_SAE_CONFIG], ABC):
         state_dict = load_file(checkpoint_path / SAE_WEIGHTS_FILENAME)
         self.process_state_dict_for_loading(state_dict)
         self.load_state_dict(state_dict)
+        self.process_after_loading()
 
 
 _blank_hook = nn.Identity()
