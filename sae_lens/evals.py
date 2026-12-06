@@ -22,6 +22,7 @@ from sae_lens.analysis.compat import default_model_class_name
 from sae_lens.load_model import load_model
 from sae_lens.loading.pretrained_saes_directory import get_pretrained_saes_directory
 from sae_lens.saes.sae import SAE
+from sae_lens.saes.transcoder import Transcoder
 from sae_lens.training.activation_scaler import ActivationScaler
 from sae_lens.training.activations_store import ActivationsStore
 from sae_lens.transformer_lens_compat import HookedRootModule
@@ -117,6 +118,12 @@ def run_evals(
     exclude_special_tokens: Iterable[int] | bool = True,
     verbose: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    if isinstance(sae, Transcoder):
+        raise ValueError(
+            "run_evals does not support transcoders. It compares the SAE's output "
+            "with its input activations and splices it in at its input hook, but a "
+            "transcoder predicts the activations at a different hook (hook_name_out)."
+        )
     ignore_tokens = None
     if exclude_special_tokens is True:
         ignore_tokens = list(get_special_token_ids(model.tokenizer))  # type: ignore
