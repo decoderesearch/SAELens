@@ -8,7 +8,11 @@ import pytest
 import torch
 from datasets import Dataset, IterableDataset
 from tokenizers.processors import TemplateProcessing
-from transformers import AutoTokenizer, PreTrainedTokenizerBase
+from transformers import (
+    AutoTokenizer,
+    PreTrainedTokenizerBase,
+    PreTrainedTokenizerFast,
+)
 
 from sae_lens import __version__
 from sae_lens.config import PretokenizeRunnerConfig
@@ -158,7 +162,8 @@ def test_pretokenize_dataset_does_not_keep_special_tokens_added_by_the_tokenizer
 ):
     bos_token = cast(str, ts_tokenizer.bos_token)
     bos_token_id = cast(int, ts_tokenizer.bos_token_id)
-    ts_tokenizer.backend_tokenizer.post_processor = TemplateProcessing(
+    backend_tokenizer = cast(PreTrainedTokenizerFast, ts_tokenizer).backend_tokenizer
+    backend_tokenizer.post_processor = TemplateProcessing(
         single=f"{bos_token} $A",
         special_tokens=[(bos_token, bos_token_id)],
     )
