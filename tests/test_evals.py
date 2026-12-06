@@ -100,7 +100,11 @@ TINY_MODEL_BACKENDS = [
 def _build_tiny_model(backend: str, **cfg: Any) -> HookedRootModule:
     if backend == "hooked_transformer":
         return HookedTransformer(HookedTransformerConfig(**cfg, device="cpu"))
-    return cast(HookedRootModule, SAETransformerBridge.boot_native(cfg, device="cpu"))
+    model = SAETransformerBridge.boot_native(cfg, device="cpu")
+    # transformer-lens 3.x only resolves names like blocks.0.hook_resid_pre in
+    # compatibility mode; no_processing keeps the weights as HookedTransformer(cfg) does
+    model.enable_compatibility_mode(disable_warnings=True, no_processing=True)
+    return cast(HookedRootModule, model)
 
 
 # not sure why we have NaNs in the feature metrics, but this is a quick fix for tests
