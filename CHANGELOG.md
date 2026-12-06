@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v6.56.14 (2026-12-06)
+
+### Fix
+
+* fix: do not keep tokenizer-added special tokens when pretokenizing (#826) ([`7bf2339`](https://github.com/decoderesearch/SAELens/commit/7bf2339798ec68f41416509151994b930004d15f))
+
 ## v6.56.13 (2026-12-06)
 
 ### Fix
