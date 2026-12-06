@@ -358,6 +358,19 @@ class TopKTrainingSAEConfig(TrainingSAEConfig):
     rescale_acts_by_decoder_norm: bool = True
 
     @override
+    def __post_init__(self):
+        # These modes normalize each input by its own norm or mean and std, which the
+        # auxiliary losses can't account for: their reconstruction is in normalized
+        # space while the residual they reconstruct is in the original space.
+        if self.normalize_activations in ("constant_norm_rescale", "layer_norm"):
+            raise ValueError(
+                f"normalize_activations={self.normalize_activations!r} is not supported "
+                f"for training TopK-based SAEs ({type(self).__name__}). Use "
+                "'expected_average_only_in' or 'none' instead."
+            )
+        super().__post_init__()
+
+    @override
     @classmethod
     def architecture(cls) -> str:
         return "topk"
@@ -501,14 +514,6 @@ class TopKTrainingSAE(TrainingSAE[TopKTrainingSAEConfig]):
         # NOTE: checking the number of dead neurons will force a GPU sync, so performance can likely be improved here
         if dead_neuron_mask is None or (num_dead := int(dead_neuron_mask.sum())) == 0:
             return sae_out.new_tensor(0.0)
-
-        if self.cfg.normalize_activations in ("constant_norm_rescale", "layer_norm"):
-            raise ValueError(
-                "TopK auxiliary loss does not support activation normalization "
-                f"(normalize_activations={self.cfg.normalize_activations!r}). "
-                "The aux loss reconstruction would be in normalized space while the "
-                "residual is in the original space, producing incorrect gradients."
-            )
 
         residual = (sae_in - sae_out).detach()
 
