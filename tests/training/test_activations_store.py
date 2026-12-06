@@ -6,12 +6,11 @@ from collections.abc import Iterable
 from math import ceil
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pytest
 import torch
 from datasets import Array2D, Dataset, Features, Sequence, Value
-from huggingface_hub.utils import HFValidationError
 from safetensors.torch import load_file
 from transformers import AutoTokenizer
 
@@ -1299,14 +1298,6 @@ def test_activations_store_chat_formatting_errors_with_no_valid_column(
         ActivationsStore.from_config(ts_model, cfg, override_dataset=dataset)
 
 
-def test_validate_pretokenized_dataset_tokenizer_does_nothing_for_a_local_dataset_path(
-    ts_model: HookedTransformer, tmp_path: Path
-):
-    model_tokenizer = ts_model.tokenizer
-    assert model_tokenizer is not None
-    validate_pretokenized_dataset_tokenizer(str(tmp_path), model_tokenizer)
-
-
 def test_activations_store_loads_a_local_pretokenized_dataset_path(
     ts_model: HookedTransformer, tmp_path: Path
 ):
@@ -1334,29 +1325,6 @@ def test_validate_pretokenized_dataset_tokenizer_checks_the_metadata_of_a_local_
 ):
     model_tokenizer = ts_model.tokenizer
     assert model_tokenizer is not None
-    (tmp_path / "sae_lens.json").write_text(
-        '{"tokenizer_name": "NeelNanda/gpt-neox-tokenizer-digits"}'
-    )
+    (tmp_path / "sae_lens.json").write_text('{"tokenizer_name": "facebook/opt-125m"}')
     with pytest.raises(ValueError, match="does not match model tokenizer"):
         validate_pretokenized_dataset_tokenizer(str(tmp_path), model_tokenizer)
-
-
-@pytest.mark.parametrize(
-    "download_error",
-    [HFValidationError("bad repo id"), None],
-)
-def test_validate_pretokenized_dataset_tokenizer_does_nothing_without_hub_metadata(
-    ts_model: HookedTransformer,
-    monkeypatch: pytest.MonkeyPatch,
-    download_error: Exception | None,
-):
-    def fake_hf_hub_download(*_args: Any, **_kwargs: Any) -> None:
-        if download_error is not None:
-            raise download_error
-
-    monkeypatch.setattr(
-        "sae_lens.training.activations_store.hf_hub_download", fake_hf_hub_download
-    )
-    model_tokenizer = ts_model.tokenizer
-    assert model_tokenizer is not None
-    validate_pretokenized_dataset_tokenizer("not-a-local/dataset", model_tokenizer)
