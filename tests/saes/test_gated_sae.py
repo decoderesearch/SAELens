@@ -130,6 +130,74 @@ def test_GatedTrainingSAE_loss():
     )
 
 
+@pytest.mark.parametrize("dtype", ["bfloat16", "float16"])
+def test_GatedTrainingSAE_training_forward_pass_accepts_float32_input_for_low_precision_sae(
+    dtype: str,
+):
+    sae = GatedTrainingSAE(build_gated_sae_training_cfg(dtype=dtype))
+    x = torch.randn(32, sae.cfg.d_in)
+
+    train_step_output = sae.training_forward_pass(
+        step_input=TrainStepInput(
+            sae_in=x,
+            coefficients={"l1": sae.cfg.l1_coefficient},
+            dead_neuron_mask=None,
+            n_training_steps=0,
+            is_logging_step=False,
+        ),
+    )
+    train_step_output.loss.backward()
+
+    assert torch.isfinite(train_step_output.loss)
+    assert train_step_output.losses["l1_loss"] > 0
+    assert train_step_output.losses["auxiliary_reconstruction_loss"] > 0
+    assert sae.W_enc.grad is not None
+
+
+def test_GatedTrainingSAE_aux_losses_use_layer_normed_input():
+    sae = GatedTrainingSAE(
+        build_gated_sae_training_cfg(
+            normalize_activations="layer_norm", apply_b_dec_to_input=True
+        )
+    )
+    sae.b_dec.data = torch.randn(sae.cfg.d_in)
+    sae.b_gate.data = torch.randn(sae.cfg.d_sae)
+    x = 5 * torch.randn(32, sae.cfg.d_in) + 3
+
+    train_step_output = sae.training_forward_pass(
+        step_input=TrainStepInput(
+            sae_in=x,
+            coefficients={"l1": sae.cfg.l1_coefficient},
+            dead_neuron_mask=None,
+            n_training_steps=0,
+            is_logging_step=False,
+        ),
+    )
+
+    mu = x.mean(dim=-1, keepdim=True)
+    std = (x - mu).std(dim=-1, keepdim=True)
+    x_normed = (x - mu) / (std + 1e-5)
+    pi_gate = (x_normed - sae.b_dec) @ sae.W_enc + sae.b_gate
+    assert (train_step_output.feature_acts > 0).equal(
+        (pi_gate > 0) & (train_step_output.hidden_pre > 0)
+    )
+    pi_gate_act = torch.relu(pi_gate)
+    expected_l1_loss = (
+        sae.cfg.l1_coefficient
+        * torch.sum(pi_gate_act * sae.W_dec.norm(dim=1), dim=-1).mean()
+    )
+    via_gate_reconstruction = (pi_gate_act @ sae.W_dec + sae.b_dec) * std + mu
+    expected_aux_loss = (via_gate_reconstruction - x).pow(2).sum(dim=-1).mean()
+
+    assert expected_l1_loss > 0
+    assert_close(train_step_output.losses["l1_loss"], expected_l1_loss, rtol=1e-4)
+    assert_close(
+        train_step_output.losses["auxiliary_reconstruction_loss"],
+        expected_aux_loss,
+        rtol=1e-4,
+    )
+
+
 def test_GatedSAE_save_and_load_from_pretrained(tmp_path: Path) -> None:
     cfg = build_gated_sae_cfg()
     model_path = str(tmp_path)
