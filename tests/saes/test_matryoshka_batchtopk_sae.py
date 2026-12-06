@@ -351,6 +351,35 @@ def test_matryoshka_aux_loss_stays_finite_with_zero_norm_decoder_row():
     assert torch.isfinite(loss)
 
 
+@pytest.mark.parametrize(
+    "normalize_activations", ["constant_norm_rescale", "layer_norm"]
+)
+def test_matryoshka_aux_loss_raises_with_activation_normalization(
+    normalize_activations: str,
+):
+    cfg = build_matryoshka_batchtopk_sae_training_cfg(
+        d_in=4,
+        d_sae=6,
+        k=2,
+        matryoshka_widths=[3, 6],
+        use_matryoshka_aux_loss=True,
+        normalize_activations=normalize_activations,
+        device="cpu",
+    )
+    sae = MatryoshkaBatchTopKTrainingSAE(cfg)
+    random_params(sae)
+
+    sae_in = torch.randn(8, 4)
+    feature_acts, hidden_pre = sae.encode_with_hidden_pre(sae_in)
+    sae_out = sae.decode(feature_acts)
+    dead_neuron_mask = torch.ones(6, dtype=torch.bool)
+
+    with pytest.raises(ValueError, match="does not support activation normalization"):
+        sae.calculate_matryoshka_aux_loss(
+            sae_in, sae_out, feature_acts, hidden_pre, dead_neuron_mask
+        )
+
+
 @pytest.mark.parametrize("rescale_acts_by_decoder_norm", [True, False])
 def test_MatryoshkaBatchTopKTrainingSAE_save_and_load_inference_sae(
     tmp_path: Path,

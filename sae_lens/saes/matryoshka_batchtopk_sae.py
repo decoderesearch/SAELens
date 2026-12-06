@@ -173,6 +173,16 @@ class MatryoshkaBatchTopKTrainingSAE(BatchTopKTrainingSAE):
     ) -> torch.Tensor:
         # calculate a separate aux loss for each new matryoshka portion of the SAE
         if dead_neuron_mask is not None and int(dead_neuron_mask.sum()) > 0:
+            if self.cfg.normalize_activations in (
+                "constant_norm_rescale",
+                "layer_norm",
+            ):
+                raise ValueError(
+                    "Matryoshka auxiliary loss does not support activation normalization "
+                    f"(normalize_activations={self.cfg.normalize_activations!r}). "
+                    "The aux loss reconstruction would be in normalized space while the "
+                    "residual is in the original space, producing incorrect gradients."
+                )
             k_aux = sae_in.shape[-1] // 2
             prev_width = 0
             aux_losses = []
