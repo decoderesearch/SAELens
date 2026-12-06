@@ -846,6 +846,62 @@ def test_cached_bfloat16_activations_filter_exact_token_ids(tmp_path: Path):
     torch.testing.assert_close(token_ids, torch.tensor([256, 257]))
 
 
+def test_cached_activations_store_resumes_from_the_checkpointed_row(tmp_path: Path):
+    hook_name = "blocks.0.hook_resid_post"
+    cache_path = tmp_path / "activations"
+    n_rows = 6
+    Dataset.from_dict(
+        {
+            hook_name: [[[float(row)], [float(row)]] for row in range(n_rows)],
+            "token_ids": [[row, row] for row in range(n_rows)],
+        },
+        features=Features(
+            {
+                hook_name: Array2D((2, 1), "float32"),
+                "token_ids": Sequence(Value("int32"), length=2),
+            }
+        ),
+    ).save_to_disk(str(cache_path))
+
+    def build_store() -> ActivationsStore:
+        return ActivationsStore(
+            model=HookedRootModule(),
+            dataset=None,
+            streaming=False,
+            hook_name=hook_name,
+            hook_head_index=None,
+            context_size=2,
+            d_in=1,
+            n_sequences_in_buffer=1,
+            total_training_tokens=2 * n_rows,
+            store_batch_size_prompts=1,
+            train_batch_size_tokens=1,
+            prepend_bos=False,
+            normalize_activations="none",
+            device=torch.device("cpu"),
+            dtype="float32",
+            cached_activations_path=str(cache_path),
+        )
+
+    store = build_store()
+    for _ in range(4):
+        store.get_raw_llm_batch()
+    checkpoint_path = tmp_path / "checkpoint"
+    checkpoint_path.mkdir()
+    store.save_to_checkpoint(checkpoint_path)
+    expected_acts, expected_token_ids = store.get_raw_llm_batch()
+
+    resumed_store = build_store()
+    resumed_store.load_from_checkpoint(checkpoint_path)
+    resumed_acts, resumed_token_ids = resumed_store.get_raw_llm_batch()
+
+    assert expected_token_ids is not None
+    assert resumed_token_ids is not None
+    torch.testing.assert_close(expected_acts, torch.tensor([[4.0], [4.0]]))
+    torch.testing.assert_close(resumed_acts, expected_acts)
+    torch.testing.assert_close(resumed_token_ids, expected_token_ids)
+
+
 def test_activations_store_llm_batch_contains_token_ids(ts_model: HookedTransformer):
     """Test that the LLM batch contains both activations and token IDs."""
     cfg = build_runner_cfg(context_size=3, store_batch_size_prompts=5)
