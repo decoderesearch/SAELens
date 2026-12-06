@@ -86,6 +86,23 @@ def example_dataset() -> Dataset:
     )
 
 
+requires_boot_native = pytest.mark.skipif(
+    not hasattr(TransformerBridge, "boot_native"),
+    reason="TransformerBridge.boot_native requires a newer transformer-lens",
+)
+
+TINY_MODEL_BACKENDS = [
+    pytest.param("hooked_transformer", marks=requires_hooked_transformer),
+    pytest.param("transformer_bridge", marks=requires_boot_native),
+]
+
+
+def _build_tiny_model(backend: str, **cfg: Any) -> HookedRootModule:
+    if backend == "hooked_transformer":
+        return HookedTransformer(HookedTransformerConfig(**cfg, device="cpu"))
+    return cast(HookedRootModule, SAETransformerBridge.boot_native(cfg, device="cpu"))
+
+
 # not sure why we have NaNs in the feature metrics, but this is a quick fix for tests
 def _replace_nan(list: list[float]) -> list[float]:
     return [0 if math.isnan(x) else x for x in list]
@@ -181,6 +198,11 @@ all_featurewise_keys_expected = [
 ]
 
 
+@pytest.fixture(params=TINY_MODEL_BACKENDS)
+def tiny_model_backend(request: pytest.FixtureRequest) -> str:
+    return request.param
+
+
 @pytest.fixture(
     params=[
         ("blocks.0.hook_resid_pre", "none"),
@@ -188,20 +210,20 @@ all_featurewise_keys_expected = [
     ],
     ids=["resid_pre", "hook_z"],
 )
-def feature_density_eval_inputs(request: pytest.FixtureRequest):
+def feature_density_eval_inputs(
+    request: pytest.FixtureRequest, tiny_model_backend: str
+):
     hook_name, reshape_activations = request.param
-    model = HookedTransformer(
-        HookedTransformerConfig(
-            n_layers=1,
-            d_model=8,
-            n_ctx=4,
-            d_head=4,
-            n_heads=2,
-            d_mlp=16,
-            d_vocab=20,
-            act_fn="relu",
-            device="cpu",
-        )
+    model = _build_tiny_model(
+        tiny_model_backend,
+        n_layers=1,
+        d_model=8,
+        n_ctx=4,
+        d_head=4,
+        n_heads=2,
+        d_mlp=16,
+        d_vocab=20,
+        act_fn="relu",
     )
     sae = StandardSAE(
         StandardSAEConfig(
@@ -230,12 +252,9 @@ def feature_density_eval_inputs(request: pytest.FixtureRequest):
     return model, sae, store
 
 
-@requires_hooked_transformer
 @pytest.mark.parametrize("exclude_special_tokens", [False, [0]])
 def test_run_evals_feature_density_only(
-    feature_density_eval_inputs: tuple[
-        HookedTransformer, StandardSAE, ActivationsStore
-    ],
+    feature_density_eval_inputs: tuple[HookedRootModule, StandardSAE, ActivationsStore],
     exclude_special_tokens: bool | list[int],
 ):
     model, sae, store = feature_density_eval_inputs
@@ -259,11 +278,8 @@ def test_run_evals_feature_density_only(
     ]
 
 
-@requires_hooked_transformer
 def test_run_evals_omits_feature_density_when_not_requested(
-    feature_density_eval_inputs: tuple[
-        HookedTransformer, StandardSAE, ActivationsStore
-    ],
+    feature_density_eval_inputs: tuple[HookedRootModule, StandardSAE, ActivationsStore],
 ):
     model, sae, store = feature_density_eval_inputs
     metrics, feature_metrics = run_evals(
@@ -279,12 +295,9 @@ def test_run_evals_omits_feature_density_when_not_requested(
     assert feature_metrics == {}
 
 
-@requires_hooked_transformer
 @pytest.mark.parametrize("n_batches", [0, -1])
 def test_run_evals_feature_density_requires_positive_batches(
-    feature_density_eval_inputs: tuple[
-        HookedTransformer, StandardSAE, ActivationsStore
-    ],
+    feature_density_eval_inputs: tuple[HookedRootModule, StandardSAE, ActivationsStore],
     n_batches: int,
 ):
     model, sae, store = feature_density_eval_inputs
@@ -306,12 +319,9 @@ def test_run_evals_feature_density_requires_positive_batches(
     assert sae.hook_z_reshaping_mode is original_hook_z_reshaping_mode
 
 
-@requires_hooked_transformer
 @pytest.mark.parametrize("use_attention_mask", [False, True])
 def test_run_evals_reconstruction_uses_model_kwargs(
-    feature_density_eval_inputs: tuple[
-        HookedTransformer, StandardSAE, ActivationsStore
-    ],
+    feature_density_eval_inputs: tuple[HookedRootModule, StandardSAE, ActivationsStore],
     use_attention_mask: bool,
 ):
     model, sae, store = feature_density_eval_inputs
@@ -364,10 +374,7 @@ def test_run_evals_reconstruction_uses_model_kwargs(
     assert torch.equal(attention_mask, torch.tensor([[1, 0, 1, 1], [1, 1, 0, 1]]))
 
 
-@pytest.mark.skipif(
-    not hasattr(TransformerBridge, "boot_native"),
-    reason="TransformerBridge.boot_native requires a newer transformer-lens",
-)
+@requires_boot_native
 @torch.no_grad()
 def test_run_evals_temporal_sae_uses_full_reconstruction():
     hook_name = "blocks.0.hook_out"
@@ -695,20 +702,20 @@ def test_run_evals_reconstructs_and_scores_only_non_excluded_tokens(
     ] == pytest.approx(expected_ce_loss.item())
 
 
-@requires_hooked_transformer
-def test_identity_reconstruction_preserves_predictions_with_excluded_tokens():
-    model = HookedTransformer(
-        HookedTransformerConfig(
-            n_layers=2,
-            d_model=8,
-            n_ctx=8,
-            d_head=4,
-            n_heads=2,
-            d_mlp=16,
-            d_vocab=20,
-            act_fn="relu",
-            device="cpu",
-        )
+@pytest.mark.parametrize("backend", TINY_MODEL_BACKENDS)
+def test_identity_reconstruction_preserves_predictions_with_excluded_tokens(
+    backend: str,
+):
+    model = _build_tiny_model(
+        backend,
+        n_layers=2,
+        d_model=8,
+        n_ctx=8,
+        d_head=4,
+        n_heads=2,
+        d_mlp=16,
+        d_vocab=20,
+        act_fn="relu",
     )
     sae = MagicMock()
     sae.cfg.metadata.hook_name = "blocks.0.hook_resid_pre"
