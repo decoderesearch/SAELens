@@ -11,6 +11,12 @@ from sae_lens.saes.topk_sae import TopKTrainingSAE, TopKTrainingSAEConfig
 from sae_lens.util import device_supports_float64
 
 
+def _threshold_dtype(device: torch.device) -> torch.dtype:
+    # use double precision as otherwise we can run into numerical issues,
+    # unless the device has no float64 (e.g. MPS)
+    return torch.double if device_supports_float64(device.type) else torch.float32
+
+
 class BatchTopK(nn.Module):
     """BatchTopK activation function"""
 
@@ -94,16 +100,21 @@ class BatchTopKTrainingSAE(TopKTrainingSAE):
     def __init__(self, cfg: BatchTopKTrainingSAEConfig, use_error_term: bool = False):
         super().__init__(cfg, use_error_term)
 
-        # use double precision as otherwise we can run into numerical issues,
-        # unless the device has no float64 (e.g. MPS)
-        threshold_dtype = (
-            torch.double
-            if device_supports_float64(self.W_dec.device.type)
-            else torch.float32
-        )
         self.register_buffer(
             "topk_threshold",
-            torch.tensor(0.0, dtype=threshold_dtype, device=self.W_dec.device),
+            torch.tensor(
+                0.0,
+                dtype=_threshold_dtype(self.W_dec.device),
+                device=self.W_dec.device,
+            ),
+        )
+
+    @override
+    def process_after_loading(self) -> None:
+        # Loading casts every tensor to the SAE's dtype, threshold included. In e.g.
+        # bfloat16 the threshold's small moving-average updates round away to nothing.
+        self.topk_threshold = self.topk_threshold.to(
+            _threshold_dtype(self.topk_threshold.device)
         )
 
     @override
