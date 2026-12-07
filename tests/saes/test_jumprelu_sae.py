@@ -82,6 +82,79 @@ def test_JumpReLUTrainingSAE_threshold_at_zero_still_receives_gradient():
     assert sae.threshold.grad.abs().sum() > 0
 
 
+def test_JumpReLUTrainingSAE_trainer_fit_keeps_threshold_non_negative_and_matches_inference(
+    tmp_path: Path,
+) -> None:
+    from sae_lens.config import SAETrainerConfig
+    from sae_lens.training.sae_trainer import SAETrainer
+
+    torch.manual_seed(0)
+    sae = JumpReLUTrainingSAE(
+        build_jumprelu_sae_training_cfg(
+            d_in=4,
+            d_sae=8,
+            jumprelu_init_threshold=0.01,
+            jumprelu_bandwidth=0.5,
+            jumprelu_sparsity_loss_mode="quadratic",
+            target_l0=8.0,
+            l0_coefficient=1.0,
+            device="cpu",
+        )
+    )
+    trainer = SAETrainer(
+        cfg=SAETrainerConfig(
+            total_training_samples=32 * 20,
+            train_batch_size_samples=32,
+            lr=1e-2,
+            lr_end=1e-2,
+            device="cpu",
+        ),
+        sae=sae,
+        data_provider=iter(lambda: torch.randn(32, 4), None),
+    )
+    trained_sae = trainer.fit()
+    trained_sae.eval()
+
+    assert (trained_sae.threshold.detach() >= 0).all()
+
+    x_eval = torch.randn(256, 4)
+    train_acts = trained_sae.encode(x_eval)
+    assert (train_acts >= 0).all()
+
+    trained_sae.save_inference_model(tmp_path)
+    inf_sae = SAE.load_from_disk(tmp_path, device="cpu")
+    assert isinstance(inf_sae, JumpReLUSAE)
+    assert (inf_sae.threshold.detach() >= 0).all()
+    assert_close(train_acts, inf_sae.encode(x_eval), atol=1e-6)
+    assert_close(trained_sae(x_eval), inf_sae(x_eval), atol=1e-6)
+
+
+def test_JumpReLUTrainingSAE_eval_and_saving_clamp_negative_threshold(
+    tmp_path: Path,
+) -> None:
+    torch.manual_seed(0)
+    sae = JumpReLUTrainingSAE(build_jumprelu_sae_training_cfg(d_in=4, d_sae=8))
+    sae.threshold.data = torch.full_like(sae.threshold.data, -0.5)
+    sae.eval()
+
+    x = torch.randn(256, 4)
+    eval_acts = sae.encode(x)
+    assert (eval_acts >= 0).all()
+
+    train_dir = tmp_path / "train"
+    inf_dir = tmp_path / "inf"
+    sae.save_model(train_dir)
+    sae.save_inference_model(inf_dir)
+
+    loaded_train = TrainingSAE.load_from_disk(train_dir, device="cpu")
+    loaded_inf = SAE.load_from_disk(inf_dir, device="cpu")
+    assert isinstance(loaded_train, JumpReLUTrainingSAE)
+    assert isinstance(loaded_inf, JumpReLUSAE)
+    assert_close(loaded_train.threshold.detach(), torch.zeros_like(sae.threshold))
+    assert_close(loaded_inf.threshold.detach(), torch.zeros_like(sae.threshold))
+    assert_close(eval_acts, loaded_inf.encode(x), atol=1e-6)
+
+
 def test_JumpReLUTrainingSAE_training_forward_pass():
     sae = JumpReLUTrainingSAE(build_jumprelu_sae_training_cfg())
 

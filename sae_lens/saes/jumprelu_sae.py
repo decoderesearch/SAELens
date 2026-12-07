@@ -246,7 +246,8 @@ class JumpReLUTrainingSAE(TrainingSAE[JumpReLUTrainingSAEConfig]):
     moves the threshold multiplicatively and barely shifts a small init within
     a typical lr * steps budget (issue #494). This diverges from DeepMind's
     JumpReLU, which trains log(threshold) partly for positivity; that is kept
-    here by projecting the parameter in training_forward_pass.
+    here by projecting the parameter in training_forward_pass and
+    post_optimizer_step.
 
     Methods of interest include:
 
@@ -308,16 +309,22 @@ class JumpReLUTrainingSAE(TrainingSAE[JumpReLUTrainingSAEConfig]):
         return super().training_forward_pass(step_input)
 
     @override
+    @torch.no_grad()
+    def post_optimizer_step(self) -> None:
+        self.threshold.data.clamp_(min=0.0)
+
+    @override
     def encode_with_hidden_pre(
         self, x: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor]:
         sae_in = self.process_sae_in(x)
 
         hidden_pre = self.hook_sae_acts_pre(sae_in @ self.W_enc + self.b_enc)
+        threshold = self.threshold if self.training else self.threshold.clamp(min=0.0)
         feature_acts = self.hook_sae_acts_post(
             JumpReLU.apply(
                 hidden_pre,
-                self.threshold.to(hidden_pre.dtype),
+                threshold.to(hidden_pre.dtype),
                 self.bandwidth,
                 self.cfg.jumprelu_ste_to_input,
             )
@@ -403,6 +410,11 @@ class JumpReLUTrainingSAE(TrainingSAE[JumpReLUTrainingSAEConfig]):
         # Scale the threshold by the same factor as we scaled b_enc
         # This ensures the same features remain active/inactive after folding
         self.threshold.data = current_thresh * W_dec_norms
+
+    @override
+    def process_state_dict_for_saving(self, state_dict: dict[str, Any]) -> None:
+        if "threshold" in state_dict:
+            state_dict["threshold"] = state_dict["threshold"].clamp(min=0.0)
 
     @override
     def process_state_dict_for_loading(self, state_dict: dict[str, Any]) -> None:
