@@ -35831,6 +35831,12 @@ gpt2-small-attn-out-v5-32k:
     neuronpedia: gpt2-small/11-att_32k-oai
     path: v5_32k_layer_11
 gpt2-small-hook-z-kk:
+  config_overrides:
+    model_from_pretrained_kwargs:
+      center_unembed: true
+      center_writing_weights: true
+      fold_ln: true
+      fold_value_biases: true
   conversion_func: connor_rob_hook_z
   links:
     dashboards: https://www.neuronpedia.org/gpt2sm-kk
