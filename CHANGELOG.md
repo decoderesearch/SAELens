@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v6.56.17 (2026-12-09)
+
+### Fix
+
+* fix: keep JumpReLUTrainingSAE threshold non-negative after optimizer.step() (#837) ([`ca1d1f9`](https://github.com/decoderesearch/SAELens/commit/ca1d1f910a3755912747a9825554fe6f0a67f593))
+
 ## v6.56.16 (2026-12-09)
 
 ### Ci
