@@ -320,11 +320,10 @@ class JumpReLUTrainingSAE(TrainingSAE[JumpReLUTrainingSAEConfig]):
         sae_in = self.process_sae_in(x)
 
         hidden_pre = self.hook_sae_acts_pre(sae_in @ self.W_enc + self.b_enc)
-        threshold = self.threshold if self.training else self.threshold.clamp(min=0.0)
         feature_acts = self.hook_sae_acts_post(
             JumpReLU.apply(
                 hidden_pre,
-                threshold.to(hidden_pre.dtype),
+                self.threshold.to(hidden_pre.dtype),
                 self.bandwidth,
                 self.cfg.jumprelu_ste_to_input,
             )
@@ -410,11 +409,6 @@ class JumpReLUTrainingSAE(TrainingSAE[JumpReLUTrainingSAEConfig]):
         # Scale the threshold by the same factor as we scaled b_enc
         # This ensures the same features remain active/inactive after folding
         self.threshold.data = current_thresh * W_dec_norms
-
-    @override
-    def process_state_dict_for_saving(self, state_dict: dict[str, Any]) -> None:
-        if "threshold" in state_dict:
-            state_dict["threshold"] = state_dict["threshold"].clamp(min=0.0)
 
     @override
     def process_state_dict_for_loading(self, state_dict: dict[str, Any]) -> None:

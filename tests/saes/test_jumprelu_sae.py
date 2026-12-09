@@ -6,6 +6,7 @@ import torch
 from safetensors.torch import save_file
 from torch import nn
 
+from sae_lens.config import SAETrainerConfig
 from sae_lens.constants import SAE_WEIGHTS_FILENAME
 from sae_lens.saes.jumprelu_sae import (
     JumpReLU,
@@ -14,6 +15,7 @@ from sae_lens.saes.jumprelu_sae import (
     calculate_pre_act_loss,
 )
 from sae_lens.saes.sae import SAE, TrainingSAE, TrainStepInput
+from sae_lens.training.sae_trainer import SAETrainer
 from tests.helpers import (
     assert_close,
     assert_not_close,
@@ -85,10 +87,6 @@ def test_JumpReLUTrainingSAE_threshold_at_zero_still_receives_gradient():
 def test_JumpReLUTrainingSAE_trainer_fit_keeps_threshold_non_negative_and_matches_inference(
     tmp_path: Path,
 ) -> None:
-    from sae_lens.config import SAETrainerConfig
-    from sae_lens.training.sae_trainer import SAETrainer
-
-    torch.manual_seed(0)
     sae = JumpReLUTrainingSAE(
         build_jumprelu_sae_training_cfg(
             d_in=4,
@@ -127,32 +125,6 @@ def test_JumpReLUTrainingSAE_trainer_fit_keeps_threshold_non_negative_and_matche
     assert (inf_sae.threshold.detach() >= 0).all()
     assert_close(train_acts, inf_sae.encode(x_eval), atol=1e-6)
     assert_close(trained_sae(x_eval), inf_sae(x_eval), atol=1e-6)
-
-
-def test_JumpReLUTrainingSAE_eval_and_saving_clamp_negative_threshold(
-    tmp_path: Path,
-) -> None:
-    torch.manual_seed(0)
-    sae = JumpReLUTrainingSAE(build_jumprelu_sae_training_cfg(d_in=4, d_sae=8))
-    sae.threshold.data = torch.full_like(sae.threshold.data, -0.5)
-    sae.eval()
-
-    x = torch.randn(256, 4)
-    eval_acts = sae.encode(x)
-    assert (eval_acts >= 0).all()
-
-    train_dir = tmp_path / "train"
-    inf_dir = tmp_path / "inf"
-    sae.save_model(train_dir)
-    sae.save_inference_model(inf_dir)
-
-    loaded_train = TrainingSAE.load_from_disk(train_dir, device="cpu")
-    loaded_inf = SAE.load_from_disk(inf_dir, device="cpu")
-    assert isinstance(loaded_train, JumpReLUTrainingSAE)
-    assert isinstance(loaded_inf, JumpReLUSAE)
-    assert_close(loaded_train.threshold.detach(), torch.zeros_like(sae.threshold))
-    assert_close(loaded_inf.threshold.detach(), torch.zeros_like(sae.threshold))
-    assert_close(eval_acts, loaded_inf.encode(x), atol=1e-6)
 
 
 def test_JumpReLUTrainingSAE_training_forward_pass():
