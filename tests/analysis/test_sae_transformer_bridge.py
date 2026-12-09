@@ -21,7 +21,7 @@ if TYPE_CHECKING or has_hooked_transformer():
     from sae_lens.analysis.hooked_sae_transformer import HookedSAETransformer
 from sae_lens.analysis.sae_transformer_bridge import SAETransformerBridge
 from sae_lens.analysis.sae_wrapper import _SAEWrapper, get_deep_attr, set_deep_attr
-from sae_lens.saes.sae import SAEMetadata
+from sae_lens.saes.sae import SAE, SAEMetadata
 from sae_lens.saes.standard_sae import StandardSAE, StandardSAEConfig
 from sae_lens.saes.transcoder import (
     SkipTranscoder,
@@ -35,6 +35,7 @@ from tests.helpers import (
     assert_not_close,
     boot_bridge_copy,
     random_params,
+    requires_hooked_transformer,
 )
 
 MODEL = TINYSTORIES_MODEL
@@ -1241,6 +1242,25 @@ def test_reset_sae_preserves_user_disabled_hook_z_reshaping(
     bridge_model._reset_sae(hook_alias)
 
     assert sae.hook_z_reshaping_mode is False
+
+
+@requires_hooked_transformer
+def test_kk_hook_z_metadata_kwargs_reproduce_the_sae_training_activations() -> None:
+    sae = SAE.from_pretrained("gpt2-small-hook-z-kk", "blocks.2.hook_z", device="cpu")
+    # The kk SAEs were trained on HookedTransformer.from_pretrained activations, whose
+    # default weight processing changes hook_z
+    hooked_model = HookedSAETransformer.from_pretrained("gpt2", device="cpu")
+    bridge = SAETransformerBridge.boot_transformers(
+        "gpt2", device="cpu", **(sae.cfg.metadata.model_from_pretrained_kwargs or {})
+    )
+    hook_name = sae.cfg.metadata.hook_name
+    _, hooked_cache = hooked_model.run_with_cache(PROMPT, names_filter=[hook_name])
+    _, bridge_cache = bridge.run_with_cache_with_saes(PROMPT, saes=[sae])
+    assert_close(
+        bridge_cache[bridge.get_sae_hook_name(sae, "hook_sae_input")],
+        hooked_cache[hook_name].flatten(-2, -1),
+        atol=1e-5,
+    )
 
 
 @pytest.mark.parametrize(

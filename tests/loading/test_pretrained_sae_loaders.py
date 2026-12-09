@@ -110,6 +110,12 @@ def test_load_sae_config_from_huggingface_connor_rob_hook_z():
             "prepend_bos": True,
             "dataset_path": "Skylion007/openwebtext",
             "context_size": 128,
+            "model_from_pretrained_kwargs": {
+                "center_unembed": True,
+                "center_writing_weights": True,
+                "fold_ln": True,
+                "fold_value_biases": True,
+            },
             "neuronpedia_id": "gpt2-small/0-att-kk",
             "sae_lens_training_version": None,
         },
