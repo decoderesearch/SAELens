@@ -6,6 +6,7 @@ import torch
 from safetensors.torch import save_file
 from torch import nn
 
+from sae_lens.config import SAETrainerConfig
 from sae_lens.constants import SAE_WEIGHTS_FILENAME
 from sae_lens.saes.jumprelu_sae import (
     JumpReLU,
@@ -14,6 +15,7 @@ from sae_lens.saes.jumprelu_sae import (
     calculate_pre_act_loss,
 )
 from sae_lens.saes.sae import SAE, TrainingSAE, TrainStepInput
+from sae_lens.training.sae_trainer import SAETrainer
 from tests.helpers import (
     assert_close,
     assert_not_close,
@@ -80,6 +82,49 @@ def test_JumpReLUTrainingSAE_threshold_at_zero_still_receives_gradient():
     # reaches zero there for the rest of training.
     assert sae.threshold.grad is not None
     assert sae.threshold.grad.abs().sum() > 0
+
+
+def test_JumpReLUTrainingSAE_trainer_fit_keeps_threshold_non_negative_and_matches_inference(
+    tmp_path: Path,
+) -> None:
+    sae = JumpReLUTrainingSAE(
+        build_jumprelu_sae_training_cfg(
+            d_in=4,
+            d_sae=8,
+            jumprelu_init_threshold=0.01,
+            jumprelu_bandwidth=0.5,
+            jumprelu_sparsity_loss_mode="quadratic",
+            target_l0=8.0,
+            l0_coefficient=1.0,
+            device="cpu",
+        )
+    )
+    trainer = SAETrainer(
+        cfg=SAETrainerConfig(
+            total_training_samples=32 * 20,
+            train_batch_size_samples=32,
+            lr=1e-2,
+            lr_end=1e-2,
+            device="cpu",
+        ),
+        sae=sae,
+        data_provider=iter(lambda: torch.randn(32, 4), None),
+    )
+    trained_sae = trainer.fit()
+    trained_sae.eval()
+
+    assert (trained_sae.threshold.detach() >= 0).all()
+
+    x_eval = torch.randn(256, 4)
+    train_acts = trained_sae.encode(x_eval)
+    assert (train_acts >= 0).all()
+
+    trained_sae.save_inference_model(tmp_path)
+    inf_sae = SAE.load_from_disk(tmp_path, device="cpu")
+    assert isinstance(inf_sae, JumpReLUSAE)
+    assert (inf_sae.threshold.detach() >= 0).all()
+    assert_close(train_acts, inf_sae.encode(x_eval), atol=1e-6)
+    assert_close(trained_sae(x_eval), inf_sae(x_eval), atol=1e-6)
 
 
 def test_JumpReLUTrainingSAE_training_forward_pass():

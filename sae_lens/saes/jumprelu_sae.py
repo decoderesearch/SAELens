@@ -246,7 +246,8 @@ class JumpReLUTrainingSAE(TrainingSAE[JumpReLUTrainingSAEConfig]):
     moves the threshold multiplicatively and barely shifts a small init within
     a typical lr * steps budget (issue #494). This diverges from DeepMind's
     JumpReLU, which trains log(threshold) partly for positivity; that is kept
-    here by projecting the parameter in training_forward_pass.
+    here by projecting the parameter in training_forward_pass and
+    post_optimizer_step.
 
     Methods of interest include:
 
@@ -306,6 +307,11 @@ class JumpReLUTrainingSAE(TrainingSAE[JumpReLUTrainingSAEConfig]):
         with torch.no_grad():
             self.threshold.data.clamp_(min=0.0)
         return super().training_forward_pass(step_input)
+
+    @override
+    @torch.no_grad()
+    def post_optimizer_step(self) -> None:
+        self.threshold.data.clamp_(min=0.0)
 
     @override
     def encode_with_hidden_pre(

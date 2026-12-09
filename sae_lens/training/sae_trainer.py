@@ -416,6 +416,7 @@ class SAETrainer(Generic[T_TRAINING_SAE, T_TRAINING_SAE_CONFIG]):
         # TODO: Work out if grad norm clipping should be in config / how to test it.
         torch.nn.utils.clip_grad_norm_(sae.parameters(), 1.0)
         self.optimizer.step()
+        sae.post_optimizer_step()
 
         self.optimizer.zero_grad()
         self.lr_scheduler.step()

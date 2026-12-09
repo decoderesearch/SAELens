@@ -1176,6 +1176,10 @@ class TrainingSAE(SAE[T_TRAINING_SAE_CONFIG], ABC):
         return self.process_state_dict_for_saving(state_dict)
 
     @torch.no_grad()
+    def post_optimizer_step(self) -> None:
+        """Hook called after optimizer.step() to enforce parameter constraints."""
+
+    @torch.no_grad()
     def log_histograms(self) -> dict[str, NDArray[Any]]:
         """Log histograms of the weights and biases."""
         W_dec_norm_dist = self.W_dec.detach().float().norm(dim=1).cpu().numpy()
