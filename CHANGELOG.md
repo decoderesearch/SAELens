@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## v6.56.16 (2026-12-09)
+
+### Ci
+
+* ci: remove the Claude code review workflow (#836) ([`968dea7`](https://github.com/decoderesearch/SAELens/commit/968dea742f341e96e8c2056d89596a5061f6a4b7))
+
+### Fix
+
+* fix: declare the weight processing gpt2-small-hook-z-kk was trained on (#838) ([`1e2990f`](https://github.com/decoderesearch/SAELens/commit/1e2990f6c2e07e5038f54a3086579cebff573918))
+
 ## v6.56.15 (2026-12-06)
 
 ### Fix
