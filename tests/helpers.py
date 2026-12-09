@@ -18,6 +18,7 @@ from sae_lens.saes.abstopk_sae import (
     AbsTopKTrainingSAEConfig,
 )
 from sae_lens.saes.batchtopk_sae import BatchTopKTrainingSAEConfig
+from sae_lens.saes.befond_sae import BeFONDSAEConfig
 from sae_lens.saes.gated_sae import GatedSAEConfig, GatedTrainingSAEConfig
 from sae_lens.saes.jumprelu_sae import JumpReLUSAEConfig, JumpReLUTrainingSAEConfig
 from sae_lens.saes.matching_pursuit_sae import (
@@ -604,6 +605,20 @@ def build_transcoder_cfg(
     return cfg_class(**{**default_config, **kwargs})
 
 
+def build_befond_sae_cfg(**kwargs: Any) -> BeFONDSAEConfig:
+    default_config: dict[str, Any] = {
+        "d_in": 64,
+        "d_sae": 128,
+        # With random_params every parameter is positive and of order 1, so inference
+        # with a realistic step size explains the input with no active latents. A tiny
+        # step keeps the logits near the (positive) prior.
+        "inference_step_size": 1e-7,
+        "dtype": "float32",
+        "device": "cpu",
+    }
+    return BeFONDSAEConfig(**{**default_config, **kwargs})
+
+
 # --- Temporal SAE Builder ---
 def build_temporal_sae_cfg(**kwargs: Any) -> TemporalSAEConfig:
     default_sae_config: dict[str, Any] = {
@@ -902,6 +917,7 @@ SAE_CONFIG_BUILDERS = {
     "topk": build_topk_sae_cfg,
     "abstopk": build_abstopk_sae_cfg,
     "temporal": build_temporal_sae_cfg,
+    "befond": build_befond_sae_cfg,
     "matching_pursuit": build_matching_pursuit_sae_cfg,
     "transcoder": build_transcoder_cfg,
     "skip_transcoder": partial(build_transcoder_cfg, SkipTranscoderConfig),

@@ -8,6 +8,7 @@ from .batchtopk_sae import (
     BatchTopKTrainingSAE,
     BatchTopKTrainingSAEConfig,
 )
+from .befond_sae import BeFONDSAE, BeFONDSAEConfig
 from .gated_sae import (
     GatedSAE,
     GatedSAEConfig,
@@ -82,6 +83,8 @@ __all__ = [
     "TopKTrainingSAEConfig",
     "BatchTopKTrainingSAE",
     "BatchTopKTrainingSAEConfig",
+    "BeFONDSAE",
+    "BeFONDSAEConfig",
     "Transcoder",
     "TranscoderConfig",
     "SkipTranscoder",

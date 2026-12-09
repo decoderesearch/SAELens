@@ -43665,3 +43665,27 @@ qwen-scope-3.5-35b-a3b-base-w128k-l100:
   - id: layer39
     l0: 100
     path: layer39.sae.pt
+gemma-2-2b-res-befond:
+  conversion_func: befond
+  links:
+    model: https://huggingface.co/google/gemma-2-2b
+    code: https://github.com/hadivafaii/BeFOND
+  model: gemma-2-2b
+  repo_id: principled-adaptation-lab/befond-checkpoints
+  repo_type: dataset
+  config_overrides:
+    revision: 9270f51172030d031e644109d0d55445f3de76ef
+    model_name: gemma-2-2b
+    hook_name: blocks.12.hook_resid_post
+    context_size: 1024
+    prepend_bos: true
+    dataset_path: monology/pile-uncopyrighted
+  saes:
+  - id: layer_12/width_16k
+    path: gemma-2-2b/layer-12/width-16384/seed-0/run-ed33ac77/checkpoints/step-00012207.safetensors
+  - id: layer_12/width_65k
+    path: gemma-2-2b/layer-12/width-65536/seed-0/run-c6d0087e/checkpoints/step-00012207.safetensors
+  - id: layer_12/width_131k
+    path: gemma-2-2b/layer-12/width-131072/seed-0/run-3ce67ab4/checkpoints/step-00012207.safetensors
+  - id: layer_12/width_524k
+    path: gemma-2-2b/layer-12/width-524288/seed-0/run-rjgli0uo/checkpoints/step-00012207.safetensors

@@ -145,7 +145,8 @@ def generate_release_content(
 ) -> str:
     """Generate markdown content for a single release."""
     content = ""
-    repo_link = f"https://huggingface.co/{model_info['repo_id']}"
+    repo_prefix = "datasets/" if model_info.get("repo_type") == "dataset" else ""
+    repo_link = f"https://huggingface.co/{repo_prefix}{model_info['repo_id']}"
     content += f"### [{release}]({repo_link})\n\n"
     content += f"- **Huggingface Repo**: {model_info['repo_id']}\n"
 

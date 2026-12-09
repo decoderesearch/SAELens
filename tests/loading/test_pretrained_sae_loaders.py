@@ -1,4 +1,5 @@
 import json
+import math
 import time
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,7 @@ from sae_lens import JumpReLUSAE, StandardSAE, StandardSAEConfig
 from sae_lens.loading.pretrained_sae_loaders import (
     _get_with_rate_limit_retry,
     _infer_gemma_3_raw_cfg_dict,
+    befond_huggingface_loader,
     dictionary_learning_sae_huggingface_loader_1,
     gemma_2_sae_huggingface_loader,
     gemma_2_transcoder_huggingface_loader,
@@ -54,6 +56,7 @@ from sae_lens.loading.pretrained_sae_loaders import (
     sparsify_huggingface_loader,
     temporal_sae_huggingface_loader,
 )
+from sae_lens.saes.befond_sae import BeFONDSAE
 from sae_lens.saes.sae import SAE
 from tests.helpers import assert_close, build_jumprelu_sae_cfg, random_params
 
@@ -2920,3 +2923,180 @@ def test_get_with_rate_limit_retry_does_not_retry_other_errors(
         _get_with_rate_limit_retry("http://test/url", {})
 
     assert len(calls) == 1
+
+
+def _befond_reference(
+    raw: torch.Tensor, fit: dict[str, torch.Tensor], recipe: dict[str, Any]
+) -> tuple[torch.Tensor, torch.Tensor]:
+    # BeFOND's own inference on whitened activations, following befond/model.py and
+    # befond/inference.py at https://github.com/hadivafaii/BeFOND
+    decoder, prior = fit["decoder"], fit["prior_logits"]
+    bias = fit.get("bias", torch.zeros(decoder.shape[0], dtype=decoder.dtype))
+    precision = torch.exp(-fit["log_variance"])
+    h = float(recipe["evaluation"]["inference_h"])
+    retention = recipe["evaluation"]["inference_prior_retention"]
+    beta = recipe["train"].get("kl_beta", 1.0)
+    gain = 1 / beta if math.isinf(h) else -math.expm1(-beta * h) / beta
+
+    def backproject(y: torch.Tensor) -> torch.Tensor:
+        if precision.numel() == 1:
+            return (y @ decoder) * precision
+        return (y * precision) @ decoder
+
+    x = (raw - fit["mean"]) @ fit["whitener"]
+    drive = backproject(x - bias)
+    gram_diagonal = (precision[:, None] * decoder.square()).sum(0)
+    if precision.numel() == 1:
+        gram_diagonal = precision * decoder.square().sum(0)
+    logits = prior.expand(len(x), -1)
+    for _ in range(recipe["evaluation"]["steps"]):
+        reference = (
+            logits if retention == 1 else retention * logits + (1 - retention) * prior
+        )
+        mean = torch.exp(-torch.nn.functional.softplus(-logits))
+        complement = torch.exp(-torch.nn.functional.softplus(logits))
+        direction = (
+            drive
+            - backproject(mean @ decoder.T)
+            - beta * (logits - reference)
+            - 0.5 * gram_diagonal * (complement - mean)
+        )
+        logits = logits + gain * direction
+    probs = torch.exp(-torch.nn.functional.softplus(-logits))
+    codes = probs * (probs > 0.5)
+    whitened_recons = codes @ decoder.T + bias
+    return codes, whitened_recons @ fit["dewhitener"] + fit["mean"]
+
+
+def _write_befond_run(
+    run_dir: Path, recipe: dict[str, Any], d_in: int, d_sae: int, shared_variance: bool
+) -> dict[str, torch.Tensor]:
+    dtype = torch.float64
+    fit = {
+        "decoder": torch.randn(d_in, d_sae, dtype=dtype) / d_in**0.5,
+        "prior_logits": torch.randn(d_sae, dtype=dtype),
+        "log_variance": 0.3 * torch.randn(1 if shared_variance else d_in, dtype=dtype),
+    }
+    if recipe["model"].get("fit_dec_bias", False):
+        fit["bias"] = torch.randn(d_in, dtype=dtype)
+    (run_dir / "checkpoints").mkdir(parents=True)
+    save_file(fit, run_dir / "checkpoints" / "step-00000010.safetensors")
+    (run_dir / "config.json").write_text(json.dumps(recipe))
+
+    # ZCA whitening of a random covariance, with exactly inverse whitener and dewhitener
+    a = torch.randn(d_in, d_in, dtype=dtype)
+    eigenvalues, eigenvectors = torch.linalg.eigh(
+        a @ a.T + torch.eye(d_in, dtype=dtype)
+    )
+    normalization = {
+        "mean": torch.randn(d_in, dtype=dtype),
+        "whitener": (eigenvectors * eigenvalues.rsqrt()) @ eigenvectors.T,
+        "dewhitener": (eigenvectors * eigenvalues.sqrt()) @ eigenvectors.T,
+    }
+    (run_dir / "normalization").mkdir()
+    for name, value in normalization.items():
+        np.save(run_dir / "normalization" / f"{name}.npy", value.numpy())
+    return fit | normalization
+
+
+@pytest.mark.parametrize(
+    ("recipe", "shared_variance"),
+    [
+        (
+            {
+                "model": {
+                    "inference_integrator": "etd1",
+                    "fit_dec_bias": True,
+                    "inference_h": 1.5,
+                },
+                "evaluation": {
+                    "steps": 10,
+                    "t_inner": 1,
+                    "inference_h": 1.5,
+                    "inference_prior_retention": 0.999,
+                },
+                "train": {},
+            },
+            False,
+        ),
+        (
+            {
+                "model": {"inference_integrator": "etd1", "dec_var_pixelwise": False},
+                "evaluation": {
+                    "steps": 10,
+                    "t_inner": 1,
+                    "inference_h": "inf",
+                    "inference_prior_retention": 1,
+                },
+                "train": {"kl_beta": 1.5},
+            },
+            True,
+        ),
+    ],
+    ids=["per_dim_variance_with_bias", "shared_variance_infinite_step"],
+)
+def test_befond_huggingface_loader_folds_whitening_without_changing_the_sae(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    recipe: dict[str, Any],
+    shared_variance: bool,
+):
+    d_in, d_sae = 6, 12
+    recipe["model"] |= {"input_dim": d_in, "num_latents": d_sae}
+    fit = _write_befond_run(tmp_path / "run", recipe, d_in, d_sae, shared_variance)
+
+    def mock_hf_hub_download(
+        repo_id: str,  # noqa: ARG001
+        filename: str,
+        repo_type: str | None = None,
+        revision: str | None = None,
+        force_download: bool = False,  # noqa: ARG001
+    ) -> str:
+        assert repo_type == "dataset"
+        assert revision == "abc123"
+        return str(tmp_path / filename)
+
+    monkeypatch.setattr(
+        "sae_lens.loading.pretrained_sae_loaders.hf_hub_download", mock_hf_hub_download
+    )
+    cfg_dict, state_dict, _ = befond_huggingface_loader(
+        repo_id="principled-adaptation-lab/befond-checkpoints",
+        folder_name="run/checkpoints/step-00000010.safetensors",
+        cfg_overrides={
+            "dtype": "float64",
+            "revision": "abc123",
+            "hook_name": "blocks.0.hook_resid_post",
+        },
+    )
+    sae = SAE.from_dict(handle_pre_6_0_config(cfg_dict))
+    sae.load_state_dict(state_dict)
+
+    raw = torch.randn(64, d_in, dtype=torch.float64) @ fit["dewhitener"] + fit["mean"]
+    expected_codes, expected_recons = _befond_reference(raw, fit, recipe)
+    codes = sae.encode(raw)
+
+    assert isinstance(sae, BeFONDSAE)
+    assert 0 < (expected_codes > 0).float().mean() < 1
+    assert torch.equal(codes > 0, expected_codes > 0)
+    assert_close(codes, expected_codes)
+    assert_close(sae.decode(codes), expected_recons)
+
+
+def test_get_befond_config_from_hf_rejects_inference_it_cannot_reproduce(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    # BeFOND's default integrator backtracks with one step size for the whole batch
+    recipe = {
+        "model": {"input_dim": 4, "num_latents": 8},
+        "evaluation": {"steps": 10, "inference_h": 1.5},
+    }
+    (tmp_path / "config.json").write_text(json.dumps(recipe))
+    monkeypatch.setattr(
+        "sae_lens.loading.pretrained_sae_loaders.hf_hub_download",
+        lambda **_kwargs: str(tmp_path / "config.json"),
+    )
+    with pytest.raises(ValueError, match="plain ETD1 integrator"):
+        befond_huggingface_loader(
+            repo_id="principled-adaptation-lab/befond-checkpoints",
+            folder_name="run/checkpoints/step-00000010.safetensors",
+        )

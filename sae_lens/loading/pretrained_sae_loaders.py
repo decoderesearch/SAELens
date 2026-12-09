@@ -2029,6 +2029,124 @@ def temporal_sae_huggingface_loader(
     return cfg_dict, state_dict, None
 
 
+def _befond_run_dir(folder_name: str) -> str:
+    # folder_name is a checkpoint, e.g. "<run>/checkpoints/step-00012207.safetensors"
+    return folder_name.rsplit("/checkpoints/", 1)[0]
+
+
+def get_befond_config_from_hf(
+    repo_id: str,
+    folder_name: str,
+    device: str,
+    force_download: bool = False,
+    cfg_overrides: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Get the config of a BeFOND SAE (https://github.com/hadivafaii/BeFOND)."""
+    revision = cfg_overrides.get("revision") if cfg_overrides else None
+    config_path = hf_hub_download(
+        repo_id=repo_id,
+        filename=f"{_befond_run_dir(folder_name)}/config.json",
+        repo_type="dataset",
+        revision=revision,
+        force_download=force_download,
+    )
+    with open(config_path) as f:
+        recipe = json.load(f)
+    model, evaluation = recipe["model"], recipe["evaluation"]
+
+    # BeFOND's own defaults apply to any setting the recipe leaves out, and the
+    # evaluation settings override the model's ones at inference time
+    integrator = model.get("inference_integrator", "etd1_guarded")
+    inner_steps = evaluation.get("t_inner", model.get("t_inner", 1))
+    prior_mix = model.get("inference_prior_mix", "logit")
+    if integrator != "etd1" or inner_steps != 1 or prior_mix != "logit":
+        raise ValueError(
+            "Only BeFOND inference with the plain ETD1 integrator, one inner step and "
+            f"logit prior mixing is supported. Got integrator={integrator!r}, "
+            f"t_inner={inner_steps}, inference_prior_mix={prior_mix!r}."
+        )
+    cfg_dict = {
+        "architecture": "befond",
+        "d_in": model["input_dim"],
+        "d_sae": model["num_latents"],
+        "n_inference_steps": evaluation["steps"],
+        # JSON configs store an infinite step size as the string "inf"
+        "inference_step_size": float(
+            evaluation.get("inference_h", model.get("inference_h", "inf"))
+        ),
+        "prior_retention": evaluation.get(
+            "inference_prior_retention", model.get("inference_prior_retention", 1.0)
+        ),
+        "kl_beta": recipe.get("train", {}).get("kl_beta", 1.0),
+        "dtype": "float32",
+        "device": device,
+        "apply_b_dec_to_input": False,
+        "normalize_activations": "none",
+    }
+    if cfg_overrides:
+        cfg_dict.update(cfg_overrides)
+    return cfg_dict
+
+
+def befond_huggingface_loader(
+    repo_id: str,
+    folder_name: str,
+    device: str = "cpu",
+    force_download: bool = False,
+    cfg_overrides: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], dict[str, torch.Tensor], torch.Tensor | None]:
+    """
+    Load a BeFOND SAE (https://github.com/hadivafaii/BeFOND) from a Hugging Face
+    dataset repo, folding its activation whitening into the SAE's parameters.
+
+    folder_name is the path of a checkpoint in a BeFOND run directory, which also
+    holds config.json and the whitening arrays in normalization/.
+    """
+    cfg_dict = get_befond_config_from_hf(
+        repo_id, folder_name, device, force_download, cfg_overrides
+    )
+    revision = cfg_overrides.get("revision") if cfg_overrides else None
+
+    def download(filename: str) -> str:
+        return hf_hub_download(
+            repo_id=repo_id,
+            filename=filename,
+            repo_type="dataset",
+            revision=revision,
+            force_download=force_download,
+        )
+
+    def load_array(name: str) -> torch.Tensor:
+        path = download(f"{_befond_run_dir(folder_name)}/normalization/{name}.npy")
+        return torch.from_numpy(np.load(path, allow_pickle=False)).double()
+
+    weights = load_safetensors_weights(download(folder_name), device=device)
+    # decoder is the whitened dictionary, one feature per column: (d_in, d_sae)
+    decoder = weights["decoder"]
+    bias = weights.get("bias", torch.zeros(decoder.shape[0])).double().cpu()
+    precision = torch.exp(-weights["log_variance"].double().cpu())  # (d_in,) or (1,)
+    mean, whitener, dewhitener = (
+        load_array(name) for name in ("mean", "whitener", "dewhitener")
+    )
+
+    # BeFOND models whitened activations (x - mean) @ whitener as bias + z @ decoder.T
+    # plus Gaussian noise with a diagonal precision. In the activations' own space,
+    # that's b_dec + z @ W_dec plus Gaussian noise with a full precision matrix.
+    dtype = str_to_dtype(cfg_dict["dtype"])
+    matmul_dtype = torch.promote_types(decoder.dtype, dtype)
+    state_dict = {
+        "W_dec": (
+            decoder.T.to(matmul_dtype) @ dewhitener.to(decoder.device, matmul_dtype)
+        ).to(dtype),
+        "b_dec": (bias @ dewhitener + mean).to(device=device, dtype=dtype),
+        "prior_logits": weights["prior_logits"].to(dtype),
+        "noise_precision": ((whitener * precision) @ whitener.T).to(
+            device=device, dtype=dtype
+        ),
+    }
+    return cfg_dict, state_dict, None
+
+
 NAMED_PRETRAINED_SAE_LOADERS: dict[str, PretrainedSaeHuggingfaceLoader] = {
     "sae_lens": sae_lens_huggingface_loader,
     "connor_rob_hook_z": connor_rob_hook_z_huggingface_loader,
@@ -2044,6 +2162,7 @@ NAMED_PRETRAINED_SAE_LOADERS: dict[str, PretrainedSaeHuggingfaceLoader] = {
     "mwhanna_transcoder": mwhanna_transcoder_huggingface_loader,
     "mntss_clt_layer_transcoder": mntss_clt_layer_huggingface_loader,
     "temporal": temporal_sae_huggingface_loader,
+    "befond": befond_huggingface_loader,
     "goodfire": get_goodfire_huggingface_loader,
 }
 
@@ -2063,5 +2182,6 @@ NAMED_PRETRAINED_SAE_CONFIG_GETTERS: dict[str, PretrainedSaeConfigHuggingfaceLoa
     "mwhanna_transcoder": get_mwhanna_transcoder_config_from_hf,
     "mntss_clt_layer_transcoder": get_mntss_clt_layer_config_from_hf,
     "temporal": get_temporal_sae_config_from_hf,
+    "befond": get_befond_config_from_hf,
     "goodfire": get_goodfire_config_from_hf,
 }
