@@ -14,6 +14,8 @@ from sae_lens.saes import (
     AbsTopKTrainingSAEConfig,
     BatchTopKTrainingSAE,
     BatchTopKTrainingSAEConfig,
+    BeFONDSAE,
+    BeFONDSAEConfig,
     GatedSAE,
     GatedSAEConfig,
     GatedTrainingSAE,
@@ -120,6 +122,8 @@ __all__ = [
     "AbsTopKTrainingSAE",
     "AbsTopKTrainingSAEConfig",
     "BatchTopKTrainingSAE",
+    "BeFONDSAE",
+    "BeFONDSAEConfig",
     "BatchTopKTrainingSAEConfig",
     "Transcoder",
     "TranscoderConfig",
@@ -189,6 +193,7 @@ register_sae_class(
     "jumprelu_skip_transcoder", JumpReLUSkipTranscoder, JumpReLUSkipTranscoderConfig
 )
 register_sae_class("temporal", TemporalSAE, TemporalSAEConfig)
+register_sae_class("befond", BeFONDSAE, BeFONDSAEConfig)
 register_sae_class("matching_pursuit", MatchingPursuitSAE, MatchingPursuitSAEConfig)
 register_sae_training_class(
     "matching_pursuit", MatchingPursuitTrainingSAE, MatchingPursuitTrainingSAEConfig
