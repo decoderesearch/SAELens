@@ -8,7 +8,9 @@ from unittest.mock import patch
 
 import pytest
 import torch
+import wandb
 from datasets import Dataset
+from safetensors.torch import load_file
 from typing_extensions import override
 
 from sae_lens import __version__
@@ -18,6 +20,7 @@ from sae_lens.config import (
     LoggingConfig,
     SAETrainerConfig,
 )
+from sae_lens.constants import SPARSITY_FILENAME
 from sae_lens.llm_sae_training_runner import (
     LanguageModelSAETrainingRunner,
     LLMSaeEvaluator,
@@ -654,6 +657,126 @@ def test_SAETrainer_fit_resumed_from_checkpoint_only_saves_remaining_checkpoints
     resumed.fit()
 
     assert [path.name for path in (tmp_path / "resumed").iterdir()] == ["85"]
+
+
+@pytest.mark.parametrize(
+    ("n_checkpoints", "checkpoint_step"),
+    [(2, 4), (4, 5), (1, 6)],
+    ids=["before-boundary", "at-boundary", "after-boundary"],
+)
+def test_fit_resumes_mid_training_checkpoint_with_identical_state(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    n_checkpoints: int,
+    checkpoint_step: int,
+) -> None:
+    d_in, batch_size, window, total_steps = 4, 4, 5, 10
+    total_samples = total_steps * batch_size
+    batches = torch.randn(total_steps, batch_size, d_in)
+    initial_sae = StandardTrainingSAE(
+        StandardTrainingSAEConfig(d_in=d_in, d_sae=8, l1_warm_up_steps=8)
+    )
+    random_params(initial_sae)
+
+    def build_trainer(
+        name: str, start_step: int = 0
+    ) -> SAETrainer[StandardTrainingSAE, StandardTrainingSAEConfig]:
+        return SAETrainer(
+            cfg=SAETrainerConfig(
+                total_training_samples=total_samples,
+                train_batch_size_samples=batch_size,
+                device="cpu",
+                lr_end=3e-5,
+                lr_scheduler_name="cosineannealing",
+                feature_sampling_window=window,
+                dead_feature_window=2,
+                n_checkpoints=n_checkpoints,
+                checkpoint_path=str(tmp_path / name),
+                save_final_checkpoint=True,
+                logger=LoggingConfig(
+                    log_to_wandb=True,
+                    wandb_log_frequency=2,
+                    eval_every_n_wandb_logs=2,
+                ),
+            ),
+            sae=copy.deepcopy(initial_sae),
+            data_provider=iter(batches[start_step:]),
+            evaluator=lambda sae, *_: {"eval/encoder_norm": sae.W_enc.norm().item()},
+        )
+
+    def serialize_histograms(metrics: dict[str, Any]) -> dict[str, Any]:
+        return {
+            key: value.to_json() if isinstance(value, wandb.Histogram) else value
+            for key, value in metrics.items()
+        }
+
+    logs: list[tuple[int, dict[str, Any]]] = []
+
+    def record_log(metrics: dict[str, Any], step: int) -> None:
+        logs.append((step, serialize_histograms(metrics)))
+
+    monkeypatch.setattr(wandb, "log", record_log)
+    monkeypatch.setattr(LoggingConfig, "log", lambda *_args, **_kwargs: None)
+    continuous = build_trainer("continuous")
+    continuous.fit()
+    train_log_steps = [
+        step for step, log in logs if "details/n_training_samples" in log
+    ]
+    assert train_log_steps == [1, 3, 5, 7, 9]
+    assert [step for step, log in logs if "eval/encoder_norm" in log] == [3, 7]
+    expected_logs = [(step, log) for step, log in logs if step >= checkpoint_step]
+    logs.clear()
+
+    checkpoint = tmp_path / "continuous" / str(checkpoint_step * batch_size)
+    resumed = build_trainer("resumed", start_step=checkpoint_step)
+    resumed.sae.load_weights_from_checkpoint(checkpoint)
+    resumed.load_trainer_state(checkpoint)
+    restored_steps = resumed.n_training_steps
+    resumed.fit()
+
+    assert resumed.n_frac_active_samples == continuous.n_frac_active_samples
+    assert resumed.n_frac_active_samples == window * batch_size
+    assert restored_steps == checkpoint_step
+    assert resumed.n_training_steps == continuous.n_training_steps == total_steps
+    assert resumed.n_training_samples == continuous.n_training_samples == total_samples
+    assert torch.equal(resumed.act_freq_scores, continuous.act_freq_scores)
+    assert torch.equal(
+        resumed.n_forward_passes_since_fired, continuous.n_forward_passes_since_fired
+    )
+    assert resumed.sae.cfg.metadata.l0 == continuous.sae.cfg.metadata.l0
+    assert (
+        resumed.sae.cfg.metadata.num_dead_features
+        == continuous.sae.cfg.metadata.num_dead_features
+    )
+    expected_sparsity_log = serialize_histograms(continuous.full_sparsity_window_log())
+    assert expected_sparsity_log
+    assert (
+        serialize_histograms(resumed.full_sparsity_window_log())
+        == expected_sparsity_log
+    )
+    assert logs == expected_logs
+    final_checkpoint = f"final_{total_samples}"
+    assert torch.equal(
+        load_file(tmp_path / "resumed" / final_checkpoint / SPARSITY_FILENAME)[
+            "sparsity"
+        ],
+        load_file(tmp_path / "continuous" / final_checkpoint / SPARSITY_FILENAME)[
+            "sparsity"
+        ],
+    )
+    torch.testing.assert_close(
+        resumed.sae.state_dict(), continuous.sae.state_dict(), rtol=0, atol=0
+    )
+    torch.testing.assert_close(
+        resumed.optimizer.state_dict(),
+        continuous.optimizer.state_dict(),
+        rtol=0,
+        atol=0,
+    )
+    assert resumed.lr_scheduler.state_dict() == continuous.lr_scheduler.state_dict()
+    assert resumed.coefficient_schedulers["l1"].state_dict() == (
+        continuous.coefficient_schedulers["l1"].state_dict()
+    )
 
 
 def test_sae_trainer_saves_final_checkpoint_when_enabled(
