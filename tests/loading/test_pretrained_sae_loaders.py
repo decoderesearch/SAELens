@@ -2928,8 +2928,8 @@ def test_get_with_rate_limit_retry_does_not_retry_other_errors(
 def _befond_reference(
     raw: torch.Tensor, fit: dict[str, torch.Tensor], recipe: dict[str, Any]
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    # BeFOND's own inference on whitened activations, following befond/model.py and
-    # befond/inference.py at https://github.com/hadivafaii/BeFOND
+    # BeFOND's inference on whitened activations, as described in
+    # https://arxiv.org/abs/2610.07389
     decoder, prior = fit["decoder"], fit["prior_logits"]
     bias = fit.get("bias", torch.zeros(decoder.shape[0], dtype=decoder.dtype))
     precision = torch.exp(-fit["log_variance"])

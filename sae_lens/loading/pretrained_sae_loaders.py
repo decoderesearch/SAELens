@@ -2041,7 +2041,7 @@ def get_befond_config_from_hf(
     force_download: bool = False,
     cfg_overrides: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Get the config of a BeFOND SAE (https://github.com/hadivafaii/BeFOND)."""
+    """Get the config of a BeFOND SAE (https://arxiv.org/abs/2610.07389)."""
     revision = cfg_overrides.get("revision") if cfg_overrides else None
     config_path = hf_hub_download(
         repo_id=repo_id,
@@ -2096,7 +2096,7 @@ def befond_huggingface_loader(
     cfg_overrides: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, torch.Tensor], torch.Tensor | None]:
     """
-    Load a BeFOND SAE (https://github.com/hadivafaii/BeFOND) from a Hugging Face
+    Load a BeFOND SAE (https://arxiv.org/abs/2610.07389) from a Hugging Face
     dataset repo, folding its activation whitening into the SAE's parameters.
 
     folder_name is the path of a checkpoint in a BeFOND run directory, which also

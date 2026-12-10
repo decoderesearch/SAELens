@@ -43669,7 +43669,7 @@ gemma-2-2b-res-befond:
   conversion_func: befond
   links:
     model: https://huggingface.co/google/gemma-2-2b
-    code: https://github.com/hadivafaii/BeFOND
+    publication: https://arxiv.org/abs/2610.07389
   model: gemma-2-2b
   repo_id: principled-adaptation-lab/befond-checkpoints
   repo_type: dataset

@@ -1,4 +1,4 @@
-"""BeFOND SAEs (https://github.com/hadivafaii/BeFOND), for inference only."""
+"""BeFOND SAEs (https://arxiv.org/abs/2610.07389), for inference only."""
 
 import math
 from dataclasses import dataclass
