@@ -381,6 +381,48 @@ def test_run_evals_reconstruction_uses_model_kwargs(
     assert torch.equal(attention_mask, torch.tensor([[1, 0, 1, 1], [1, 1, 0, 1]]))
 
 
+def test_run_evals_reuses_token_batches_across_metric_phases(
+    feature_density_eval_inputs: tuple[HookedRootModule, StandardSAE, ActivationsStore],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    model, sae, _ = feature_density_eval_inputs
+    sequences = [list(range(start, start + 4)) for start in range(10)]
+    store = ActivationsStore.from_sae(
+        model,
+        sae,
+        Dataset.from_dict({"tokens": sequences}),
+        store_batch_size_prompts=2,
+        total_tokens=len(sequences),
+    )
+    get_batch_tokens = store.get_batch_tokens
+    batches: list[list[list[int]]] = []
+
+    def record_batch(batch_size: int) -> torch.Tensor:
+        tokens = get_batch_tokens(batch_size)
+        batches.append(tokens.tolist())
+        return tokens
+
+    monkeypatch.setattr(store, "get_batch_tokens", record_batch)
+    metrics, _ = run_evals(
+        sae,
+        store,
+        model,
+        ActivationScaler(),
+        eval_config=EvalConfig(
+            n_eval_reconstruction_batches=2,
+            n_eval_sparsity_variance_batches=2,
+            compute_ce_loss=True,
+            compute_l2_norms=True,
+        ),
+        exclude_special_tokens=False,
+    )
+
+    assert "model_performance_preservation" in metrics
+    assert "shrinkage" in metrics
+    assert batches[:2] == [sequences[:2], sequences[2:4]]
+    assert batches[2:] == batches[:2]
+
+
 @requires_boot_native
 @torch.no_grad()
 def test_run_evals_temporal_sae_uses_full_reconstruction():
