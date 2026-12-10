@@ -439,10 +439,23 @@ def _apply_hierarchy_sparse_coo(
     This is the sparse analog of _apply_hierarchy_sparse. It processes
     level-by-level, applying parent deactivation then mutual exclusion.
     """
+    sparse_tensor = sparse_tensor.coalesce()
+
+    # The steps below treat every stored entry as an active feature, but generated
+    # activations can store explicit zeros (magnitudes clipped by relu). Keep only positive
+    # entries so inactive features don't count as active parents or siblings.
+    is_active = sparse_tensor.values() > 0
+    if not is_active.all():
+        sparse_tensor = torch.sparse_coo_tensor(
+            sparse_tensor.indices()[:, is_active],
+            sparse_tensor.values()[is_active],
+            sparse_tensor.shape,
+            device=sparse_tensor.device,
+            dtype=sparse_tensor.dtype,
+        ).coalesce()
+
     if sparse_tensor._nnz() == 0:
         return sparse_tensor
-
-    sparse_tensor = sparse_tensor.coalesce()
 
     for level_data in sparse_data.level_data:
         # Step 1: Apply parent deactivation for features at this level
