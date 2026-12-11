@@ -332,7 +332,7 @@ Three BSF architectures are available, mirroring their SAE counterparts:
 
 - `TopKTrainingBSFConfig` (`"topk_bsf"`): keeps the `k` blocks with the largest norms for every sample.
 - `BatchTopKTrainingBSFConfig` (`"batchtopk_bsf"`): keeps `k` blocks per sample on average across the batch. Like BatchTopK SAEs, these are saved as JumpReLU BSFs for inference.
-- `JumpReLUTrainingBSFConfig` (`"jumprelu_bsf"`): learns a threshold on the norm of each block with a straight-through estimator. It takes the same sparsity loss options as `JumpReLUTrainingSAEConfig`, with L0 counted in blocks. The `"tanh"` sparsity loss charges the norm of each block's activations times the Frobenius norm of its decoder block, which makes it a group lasso.
+- `JumpReLUTrainingBSFConfig` (`"jumprelu_bsf"`): learns a threshold on the norm of each block with a straight-through estimator. The sparsity loss counts active blocks: `jumprelu_sparsity_loss_mode="step"` penalizes `l0_coefficient` times the number of active blocks, and `"quadratic"` penalizes the squared distance between the number of active blocks and `target_l0`, as in Gemma Scope 2.
 
 Decoder norms are per block for BSFs, so `fold_W_dec_norm()` scales each decoder block to unit Frobenius norm and keeps the relative norms of the rows inside each block. Like TopK SAEs, TopK and BatchTopK BSFs set `rescale_acts_by_decoder_norm=True` during training by default, which selects blocks as if every decoder block had unit norm.
 

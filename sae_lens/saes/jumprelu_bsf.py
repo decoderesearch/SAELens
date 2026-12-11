@@ -1,8 +1,7 @@
 """JumpReLU block-sparse featurizers: a block is active when its norm exceeds its threshold.
 
 Training learns a threshold per block with a straight-through estimator, like a
-JumpReLU SAE, which makes this a group lasso trained with a straight-through
-estimator.
+JumpReLU SAE, and penalizes the number of active blocks.
 """
 
 from dataclasses import dataclass
@@ -13,7 +12,7 @@ from torch import nn
 from typing_extensions import override
 
 from sae_lens.saes.bsf import BSF, BSFConfig, TrainingBSF, TrainingBSFConfig
-from sae_lens.saes.jumprelu_sae import Step, calculate_pre_act_loss
+from sae_lens.saes.jumprelu_sae import Step
 from sae_lens.saes.sae import (
     TrainCoefficientConfig,
     TrainStepInput,
@@ -117,19 +116,12 @@ class JumpReLUTrainingBSFConfig(TrainingBSFConfig):
         jumprelu_init_threshold (float): Initial threshold on the block norms.
         jumprelu_bandwidth (float): Bandwidth of the straight-through estimator for
             the thresholds.
-        jumprelu_sparsity_loss_mode (Literal["step", "tanh", "quadratic"]): Sparsity
-            loss. "step" penalizes the number of active blocks (DeepMind's L0 loss).
-            "tanh" penalizes tanh(jumprelu_tanh_scale * block norm * block decoder
-            Frobenius norm) summed over blocks (Anthropic's sparsity loss, a group
-            lasso inside a tanh). "quadratic" penalizes the squared distance between
-            the number of active blocks and target_l0 (Gemma Scope 2).
+        jumprelu_sparsity_loss_mode (Literal["step", "quadratic"]): Sparsity loss.
+            "step" penalizes the number of active blocks (DeepMind's L0 loss).
+            "quadratic" penalizes the squared distance between the number of active
+            blocks and target_l0 (Gemma Scope 2).
         l0_coefficient (float): Coefficient for the sparsity loss.
         l0_warm_up_steps (int): Number of warm-up steps for the sparsity loss.
-        pre_act_loss_coefficient (float | None): Coefficient for Anthropic's
-            pre-activation loss, which pushes the norms of dead blocks up towards
-            their thresholds. Set to None to disable.
-        jumprelu_tanh_scale (float): Scale inside the tanh sparsity loss. Only used
-            in "tanh" mode.
         jumprelu_ste_to_input (bool): Whether the straight-through estimator also
             passes gradient to the block norms, and so to the encoder, rather than
             to the thresholds alone.
@@ -147,11 +139,9 @@ class JumpReLUTrainingBSFConfig(TrainingBSFConfig):
 
     jumprelu_init_threshold: float = 0.01
     jumprelu_bandwidth: float = 0.05
-    jumprelu_sparsity_loss_mode: Literal["step", "tanh", "quadratic"] = "step"
+    jumprelu_sparsity_loss_mode: Literal["step", "quadratic"] = "step"
     l0_coefficient: float = 1.0
     l0_warm_up_steps: int = 0
-    pre_act_loss_coefficient: float | None = None
-    jumprelu_tanh_scale: float = 4.0
     jumprelu_ste_to_input: bool = False
     target_l0: float | None = None
     block_size: int = 4
@@ -276,44 +266,18 @@ class JumpReLUTrainingBSF(TrainingBSF[JumpReLUTrainingBSFConfig]):
         hidden_pre: torch.Tensor,
         sae_out: torch.Tensor,
     ) -> dict[str, torch.Tensor]:
-        W_dec_norm = _W_dec_block_norms(self)
-        block_size = self.cfg.block_size
-        block_norms = hidden_pre.unflatten(-1, (-1, block_size)).norm(dim=-1)
-        mode = self.cfg.jumprelu_sparsity_loss_mode
-        if mode in ("step", "quadratic"):
-            l0 = self._block_step(block_norms).sum(dim=-1)
-            if mode == "quadratic":
-                target_l0 = self.cfg.target_l0
-                if target_l0 is None:
-                    raise ValueError(
-                        "cfg.target_l0 must be set for quadratic sparsity loss mode."
-                    )
-                per_item_l0_loss = 2 / target_l0 * (l0 - target_l0) ** 2
-            else:
-                per_item_l0_loss = l0
-        elif mode == "tanh":
-            per_item_l0_loss = torch.tanh(
-                self.cfg.jumprelu_tanh_scale
-                * feature_acts.unflatten(-1, (-1, block_size)).norm(dim=-1)
-                * W_dec_norm
-            ).sum(dim=-1)
+        blocks = hidden_pre.unflatten(-1, (-1, self.cfg.block_size))
+        l0 = self._block_step(blocks.norm(dim=-1)).sum(dim=-1)
+        if self.cfg.jumprelu_sparsity_loss_mode == "quadratic":
+            target_l0 = self.cfg.target_l0
+            if target_l0 is None:
+                raise ValueError(
+                    "cfg.target_l0 must be set for quadratic sparsity loss mode."
+                )
+            per_item_l0_loss = 2 / target_l0 * (l0 - target_l0) ** 2
         else:
-            raise ValueError(f"Invalid sparsity loss mode: {mode}")
-        losses = {"l0_loss": (step_input.coefficients["l0"] * per_item_l0_loss).mean()}
-
-        if self.cfg.pre_act_loss_coefficient is not None:
-            dead_neuron_mask = step_input.dead_neuron_mask
-            losses["pre_act_loss"] = calculate_pre_act_loss(
-                self.cfg.pre_act_loss_coefficient,
-                self.threshold.to(hidden_pre.dtype),
-                block_norms,
-                # a block is dead when none of its latents fired recently
-                None
-                if dead_neuron_mask is None
-                else dead_neuron_mask.unflatten(-1, (-1, block_size)).all(dim=-1),
-                W_dec_norm,
-            )
-        return losses
+            per_item_l0_loss = l0
+        return {"l0_loss": (step_input.coefficients["l0"] * per_item_l0_loss).mean()}
 
     @override
     def get_coefficients(self) -> dict[str, float | TrainCoefficientConfig]:

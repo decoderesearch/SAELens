@@ -796,14 +796,12 @@ def build_jumprelu_bsf_runner_cfg(
         "decoder_init_norm": 0.1,
         "block_size": 4,
         "jumprelu_sparsity_loss_mode": "step",
-        "jumprelu_tanh_scale": 4.0,
         "jumprelu_ste_to_input": False,
         "jumprelu_init_threshold": 0.001,
         "jumprelu_bandwidth": 0.001,
         "l0_coefficient": 0.3,
         "l0_warm_up_steps": 0,
         "target_l0": None,
-        "pre_act_loss_coefficient": None,
     }
     runner_cfg = _build_runner_config(
         JumpReLUTrainingBSFConfig,
