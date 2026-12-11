@@ -38,6 +38,16 @@ from tests.helpers import (
     random_params,
 )
 
+# TopK-based training architectures whose rescale_acts_by_decoder_norm is on by default
+TOPK_RESCALED_ARCHITECTURES = {
+    "topk",
+    "abstopk",
+    "batchtopk",
+    "matryoshka_batchtopk",
+    "topk_bsf",
+    "batchtopk_bsf",
+}
+
 
 @pytest.mark.parametrize("architecture", ALL_TRAINING_ARCHITECTURES)
 def test_TrainingSAEConfig_to_and_from_dict_all_architectures(architecture: str):
@@ -84,6 +94,8 @@ def test_SAEConfig_to_and_from_dict_all_architectures(architecture: str):
     reloaded_cfg = SAEConfig.from_dict(cfg_dict)
     if architecture in {"batchtopk", "matryoshka_batchtopk"}:
         assert reloaded_cfg.architecture() == "jumprelu"
+    elif architecture == "batchtopk_bsf":
+        assert reloaded_cfg.architecture() == "jumprelu_bsf"
     else:
         assert reloaded_cfg.architecture() == architecture
     assert reloaded_cfg.to_dict() == cfg_dict
@@ -287,7 +299,7 @@ def test_TrainingSAE_fold_activation_norm_scaling_factor_all_architectures(
     folded_features = sae.encode(inputs / 2.0)
 
     assert_close(folded_outputs, original_outputs)
-    if architecture in {"topk", "abstopk", "batchtopk", "matryoshka_batchtopk"}:
+    if architecture in TOPK_RESCALED_ARCHITECTURES:
         # Due to how rescale_acts_by_decoder_norm works in TopKSAEs, it's equivalent to
         # folding the W_dec norm after folding the activation norm scaling factor.
         # this is fine, since we just care about the ouputs being the same.
@@ -514,8 +526,8 @@ def test_sae_fold_w_dec_norm_all_architectures(architecture: str):
 
     sae2.fold_W_dec_norm()
 
-    # fold_W_dec_norm should normalize W_dec to have unit norm.
-    assert sae2.W_dec.norm(dim=-1).mean().item() == pytest.approx(1.0, abs=1e-6)
+    # fold_W_dec_norm should normalize W_dec to have unit norm (per block for BSFs).
+    assert sae2.get_W_dec_norm().mean().item() == pytest.approx(1.0, abs=1e-6)
 
     # we expect activations of features to differ by W_dec norm weights.
     activations = torch.randn(10, 4, cfg.d_in, device=cfg.device)
@@ -527,7 +539,7 @@ def test_sae_fold_w_dec_norm_all_architectures(architecture: str):
         feature_activations_2.nonzero(),
     )
 
-    expected_feature_activations_2 = feature_activations_1 * sae.W_dec.norm(dim=-1)
+    expected_feature_activations_2 = feature_activations_1 * sae.get_W_dec_norm()
     assert_close(feature_activations_2, expected_feature_activations_2, atol=1e-5)
 
     sae_out_1 = sae.decode(feature_activations_1)
@@ -540,7 +552,8 @@ def test_sae_fold_w_dec_norm_all_architectures(architecture: str):
 @pytest.mark.parametrize("architecture", ALL_FOLDABLE_ARCHITECTURES)
 @torch.no_grad()
 def test_sae_fold_w_dec_norm_with_d_sae_of_1(architecture: str):
-    cfg = build_sae_cfg_for_arch(architecture, d_sae=1)
+    block_size_kwargs = {"block_size": 1} if architecture.endswith("_bsf") else {}
+    cfg = build_sae_cfg_for_arch(architecture, d_sae=1, **block_size_kwargs)
     sae = SAE.from_dict(cfg.to_dict())
     random_params(sae)
 
@@ -585,8 +598,8 @@ def test_training_sae_fold_w_dec_norm_all_architectures(architecture: str):
 
     sae2.fold_W_dec_norm()
 
-    # fold_W_dec_norm should normalize W_dec to have unit norm.
-    assert sae2.W_dec.norm(dim=-1).mean().item() == pytest.approx(1.0, abs=1e-6)
+    # fold_W_dec_norm should normalize W_dec to have unit norm (per block for BSFs).
+    assert sae2.get_W_dec_norm().mean().item() == pytest.approx(1.0, abs=1e-6)
 
     # we expect activations of features to differ by W_dec norm weights.
     activations = torch.randn(10, 4, cfg.d_in, device=cfg.device)
@@ -598,12 +611,12 @@ def test_training_sae_fold_w_dec_norm_all_architectures(architecture: str):
         feature_activations_2.nonzero(),
     )
 
-    if architecture in {"topk", "abstopk", "batchtopk", "matryoshka_batchtopk"}:
+    if architecture in TOPK_RESCALED_ARCHITECTURES:
         # Due to how rescale_acts_by_decoder_norm works in TopKSAEs, it's like the
         # SAE has the norm folded in throughout the entire training process.
         assert_close(feature_activations_2, feature_activations_1, atol=1e-4, rtol=1e-4)
     else:
-        expected_feature_activations_2 = feature_activations_1 * sae.W_dec.norm(dim=-1)
+        expected_feature_activations_2 = feature_activations_1 * sae.get_W_dec_norm()
         assert_close(
             feature_activations_2, expected_feature_activations_2, atol=1e-4, rtol=1e-4
         )
