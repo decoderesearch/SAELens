@@ -1,4 +1,5 @@
 import math
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -8,6 +9,7 @@ import torch
 from sae_lens.config import SAETrainerConfig
 from sae_lens.saes.jumprelu_bsf import (
     JumpReLUBSF,
+    JumpReLUBSFConfig,
     JumpReLUTrainingBSF,
     JumpReLUTrainingBSFConfig,
 )
@@ -17,6 +19,7 @@ from tests.helpers import (
     assert_close,
     build_jumprelu_bsf_cfg,
     build_jumprelu_bsf_training_cfg,
+    random_params,
 )
 
 
@@ -40,6 +43,49 @@ def _train_step_input(
         n_training_steps=0,
         is_logging_step=False,
     )
+
+
+@pytest.mark.parametrize("config_class", [JumpReLUBSFConfig, JumpReLUTrainingBSFConfig])
+@pytest.mark.parametrize("block_size", [0, 3])
+def test_JumpReLUBSF_configs_reject_d_sae_that_is_not_a_multiple_of_block_size(
+    config_class: type[JumpReLUBSFConfig | JumpReLUTrainingBSFConfig],
+    block_size: int,
+):
+    with pytest.raises(ValueError, match="multiple of block_size"):
+        config_class(d_in=4, d_sae=8, block_size=block_size)
+
+
+@torch.no_grad()
+def test_JumpReLUBSF_fold_W_dec_norm_normalizes_blocks_not_latents_and_keeps_outputs():
+    bsf = JumpReLUBSF(build_jumprelu_bsf_cfg(d_in=16, d_sae=64, block_size=4))
+    random_params(bsf)
+    # random_params makes every pre-activation positive and large, so center the
+    # encoder and use thresholds near the block norms to get a mix of active blocks
+    bsf.W_enc.data -= 0.5
+    bsf.threshold.data = torch.rand(16) * 4
+    x = torch.randn(100, 16)
+    acts = bsf.encode(x)
+    out = bsf(x)
+    active = acts != 0
+    assert 0.1 < active.float().mean() < 0.9
+
+    folded = deepcopy(bsf)
+    folded.fold_W_dec_norm()
+
+    assert_close(folded.W_dec.unflatten(0, (16, 4)).norm(dim=(1, 2)), torch.ones(16))
+    # rows inside a block keep their relative norms, so they are not all unit norm
+    assert (folded.W_dec.norm(dim=-1) - 1).abs().max() > 0.1
+    block_norms = bsf.W_dec.unflatten(0, (16, 4)).norm(dim=(1, 2))
+    assert_close(folded.encode(x), acts * block_norms.repeat_interleave(4), atol=1e-5)
+    assert_close(folded(x), out, atol=1e-5)
+
+    # folding each latent separately would change which blocks fire
+    per_latent_folded = deepcopy(bsf)
+    row_norms = bsf.W_dec.norm(dim=-1)
+    per_latent_folded.W_dec.data /= row_norms.unsqueeze(1)
+    per_latent_folded.W_enc.data *= row_norms
+    per_latent_folded.b_enc.data *= row_norms
+    assert not torch.equal(per_latent_folded.encode(x) != 0, active)
 
 
 def test_JumpReLUBSF_gates_blocks_by_block_norm_and_keeps_signed_values():

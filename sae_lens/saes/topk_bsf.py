@@ -26,6 +26,13 @@ def topk_block_mask(block_norms: torch.Tensor, k: int) -> torch.Tensor:
     return torch.zeros_like(block_norms).scatter_(-1, indices, 1.0)
 
 
+def _validate_block_size(d_sae: int, block_size: int) -> None:
+    if block_size < 1 or d_sae % block_size != 0:
+        raise ValueError(
+            f"d_sae ({d_sae}) must be a positive multiple of block_size ({block_size})"
+        )
+
+
 @dataclass
 class TopKBSFConfig(BSFConfig):
     """
@@ -38,20 +45,32 @@ class TopKBSFConfig(BSFConfig):
             block had unit Frobenius norm. This rescales each block's pre-activations
             by its decoder norm before selecting blocks. Requires that the BSF was
             trained this way.
-        block_size (int): Number of latents per block. Inherited from BSFConfig.
+        block_size (int): Number of latents per block. Latent i is in block
+            i // block_size, so d_sae must be a multiple of block_size.
         d_in (int): Input dimension (dimensionality of the activations being encoded).
             Inherited from SAEConfig.
-        d_sae (int): Total number of latents (n_blocks * block_size).
+        d_sae (int): Total number of latents, a multiple of block_size.
             Inherited from SAEConfig.
     """
 
     k: int = 100
     rescale_acts_by_decoder_norm: bool = False
+    block_size: int = 4
+
+    @override
+    def __post_init__(self):
+        super().__post_init__()
+        _validate_block_size(self.d_sae, self.block_size)
 
     @override
     @classmethod
     def architecture(cls) -> str:
         return "topk_bsf"
+
+
+def _W_dec_block_norms(sae: "TopKBSF | TopKTrainingBSF") -> torch.Tensor:
+    """Frobenius norm of each block of decoder rows, shape (n_blocks,)."""
+    return sae.W_dec.unflatten(0, (-1, sae.cfg.block_size)).norm(dim=(1, 2))
 
 
 def _acts_times_W_dec(
@@ -60,8 +79,9 @@ def _acts_times_W_dec(
     """Multiply codes by the decoder, optionally normalizing each decoder block to unit norm."""
     W_dec = sae.W_dec
     if sae.cfg.rescale_acts_by_decoder_norm:
-        norms = sae.expand_blocks(sae.W_dec_block_norms()).unsqueeze(-1)
-        W_dec = W_dec / torch.where(norms == 0, torch.ones_like(norms), norms)
+        norms = _W_dec_block_norms(sae)
+        norms = torch.where(norms == 0, torch.ones_like(norms), norms)
+        W_dec = W_dec / norms.repeat_interleave(sae.cfg.block_size).unsqueeze(-1)
     return feature_acts @ W_dec
 
 
@@ -79,7 +99,8 @@ def _hidden_pre(sae: "TopKBSF | TopKTrainingBSF", x: torch.Tensor) -> torch.Tens
     sae_in = sae.process_sae_in(x)
     hidden_pre = sae.hook_sae_acts_pre(sae_in @ sae.W_enc + sae.b_enc)
     if sae.cfg.rescale_acts_by_decoder_norm:
-        hidden_pre = hidden_pre * sae.expand_blocks(sae.W_dec_block_norms())
+        block_norms = _W_dec_block_norms(sae)
+        hidden_pre = hidden_pre * block_norms.repeat_interleave(sae.cfg.block_size)
     return hidden_pre
 
 
@@ -107,10 +128,18 @@ class TopKBSF(BSF[TopKBSFConfig]):
         )
 
     @override
+    @torch.no_grad()
+    def get_W_dec_norm(self) -> torch.Tensor:
+        """The decoder norm of each latent's block, shape (d_sae,)."""
+        block_norms = _W_dec_block_norms(self)
+        return block_norms.repeat_interleave(self.cfg.block_size).clamp(min=1e-8)
+
+    @override
     def encode(self, x: torch.Tensor) -> torch.Tensor:
         hidden_pre = _hidden_pre(self, x)
-        block_mask = topk_block_mask(self.block_norms(hidden_pre), self.cfg.k)
-        return self.hook_sae_acts_post(hidden_pre * self.expand_blocks(block_mask))
+        blocks = hidden_pre.unflatten(-1, (-1, self.cfg.block_size))
+        block_mask = topk_block_mask(blocks.norm(dim=-1), self.cfg.k)
+        return self.hook_sae_acts_post((blocks * block_mask.unsqueeze(-1)).flatten(-2))
 
     @override
     def decode(self, feature_acts: torch.Tensor) -> torch.Tensor:
@@ -156,18 +185,20 @@ class TopKTrainingBSFConfig(TrainingBSFConfig):
         rescale_acts_by_decoder_norm (bool): Treat the decoder as if every block had
             unit Frobenius norm. This is a good idea since decoder norms can drift
             during training, and this affects which blocks are selected.
-        block_size (int): Number of latents per block. Inherited from BSFConfig.
+        block_size (int): Number of latents per block. Latent i is in block
+            i // block_size, so d_sae must be a multiple of block_size.
         decoder_init_norm (float | None): Norm to initialize each decoder row to.
             Use None to disable. Inherited from TrainingSAEConfig.
         d_in (int): Input dimension (dimensionality of the activations being encoded).
             Inherited from SAEConfig.
-        d_sae (int): Total number of latents (n_blocks * block_size).
+        d_sae (int): Total number of latents, a multiple of block_size.
             Inherited from SAEConfig.
     """
 
     k: int = 100
     aux_loss_coefficient: float = 1.0
     rescale_acts_by_decoder_norm: bool = True
+    block_size: int = 4
 
     @override
     def __post_init__(self):
@@ -181,6 +212,7 @@ class TopKTrainingBSFConfig(TrainingBSFConfig):
                 "'expected_average_only_in' or 'none' instead."
             )
         super().__post_init__()
+        _validate_block_size(self.d_sae, self.block_size)
 
     @override
     @classmethod
@@ -210,6 +242,13 @@ class TopKTrainingBSF(TrainingBSF[TopKTrainingBSFConfig]):
             self.cfg.block_size
         )
 
+    @override
+    @torch.no_grad()
+    def get_W_dec_norm(self) -> torch.Tensor:
+        """The decoder norm of each latent's block, shape (d_sae,)."""
+        block_norms = _W_dec_block_norms(self)
+        return block_norms.repeat_interleave(self.cfg.block_size).clamp(min=1e-8)
+
     def select_blocks(self, block_norms: torch.Tensor) -> torch.Tensor:
         """Mask of the active blocks, the same shape as block_norms."""
         return topk_block_mask(block_norms, self.cfg.k)
@@ -219,9 +258,10 @@ class TopKTrainingBSF(TrainingBSF[TopKTrainingBSFConfig]):
         self, x: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor]:
         hidden_pre = _hidden_pre(self, x)
-        block_mask = self.select_blocks(self.block_norms(hidden_pre))
+        blocks = hidden_pre.unflatten(-1, (-1, self.cfg.block_size))
+        block_mask = self.select_blocks(blocks.norm(dim=-1))
         feature_acts = self.hook_sae_acts_post(
-            hidden_pre * self.expand_blocks(block_mask)
+            (blocks * block_mask.unsqueeze(-1)).flatten(-2)
         )
         return feature_acts, hidden_pre
 
@@ -262,7 +302,8 @@ class TopKTrainingBSF(TrainingBSF[TopKTrainingBSFConfig]):
         """
         if dead_neuron_mask is None:
             return sae_out.new_tensor(0.0)
-        dead_blocks = self.get_dead_block_mask(dead_neuron_mask)
+        block_size = self.cfg.block_size
+        dead_blocks = dead_neuron_mask.unflatten(-1, (-1, block_size)).all(dim=-1)
         # NOTE: checking the number of dead blocks forces a GPU sync
         num_dead = int(dead_blocks.sum())
         if num_dead == 0:
@@ -270,16 +311,17 @@ class TopKTrainingBSF(TrainingBSF[TopKTrainingBSFConfig]):
 
         residual = (sae_in - sae_out).detach()
 
-        k_aux = max(sae_in.shape[-1] // 2 // self.cfg.block_size, 1)
+        k_aux = max(sae_in.shape[-1] // 2 // block_size, 1)
         # Reduce the scale of the loss if there are a small number of dead blocks
         scale = min(num_dead / k_aux, 1.0)
         k_aux = min(k_aux, num_dead)
 
-        dead_block_norms = self.block_norms(hidden_pre.detach()).masked_fill(
-            ~dead_blocks, -torch.inf
+        blocks = hidden_pre.unflatten(-1, (-1, block_size))
+        dead_block_norms = (
+            blocks.detach().norm(dim=-1).masked_fill(~dead_blocks, -torch.inf)
         )
         aux_block_mask = topk_block_mask(dead_block_norms, k_aux)
-        auxk_acts = hidden_pre * self.expand_blocks(aux_block_mask)
+        auxk_acts = (blocks * aux_block_mask.unsqueeze(-1)).flatten(-2)
 
         # The reconstruction has no b_dec, since b_dec is already in the residual
         recons = _acts_times_W_dec(self, auxk_acts)

@@ -50,12 +50,13 @@ class BatchTopKTrainingBSFConfig(TopKTrainingBSFConfig):
             blocks. Inherited from TopKTrainingBSFConfig.
         rescale_acts_by_decoder_norm (bool): Treat the decoder as if every block had
             unit Frobenius norm. Inherited from TopKTrainingBSFConfig.
-        block_size (int): Number of latents per block. Inherited from BSFConfig.
+        block_size (int): Number of latents per block. Inherited from
+            TopKTrainingBSFConfig.
         decoder_init_norm (float | None): Norm to initialize each decoder row to.
             Inherited from TrainingSAEConfig.
         d_in (int): Input dimension (dimensionality of the activations being encoded).
             Inherited from SAEConfig.
-        d_sae (int): Total number of latents (n_blocks * block_size).
+        d_sae (int): Total number of latents, a multiple of block_size.
             Inherited from SAEConfig.
     """
 
@@ -118,7 +119,12 @@ class BatchTopKTrainingBSF(TopKTrainingBSF):
     @override
     def training_forward_pass(self, step_input: TrainStepInput) -> TrainStepOutput:
         output = super().training_forward_pass(step_input)
-        self.update_topk_threshold(self.block_norms(output.feature_acts.detach()))
+        block_norms = (
+            output.feature_acts.detach()
+            .unflatten(-1, (-1, self.cfg.block_size))
+            .norm(dim=-1)
+        )
+        self.update_topk_threshold(block_norms)
         output.metrics["topk_threshold"] = self.topk_threshold
         return output
 
@@ -151,6 +157,5 @@ class BatchTopKTrainingBSF(TopKTrainingBSF):
         super().process_state_dict_for_saving_inference(state_dict)
         # turn the topk threshold into a JumpReLU threshold for every block
         topk_threshold = state_dict.pop("topk_threshold").item()
-        state_dict["threshold"] = self.b_enc.new_full(
-            (self.cfg.n_blocks,), topk_threshold
-        )
+        n_blocks = self.cfg.d_sae // self.cfg.block_size
+        state_dict["threshold"] = self.b_enc.new_full((n_blocks,), topk_threshold)

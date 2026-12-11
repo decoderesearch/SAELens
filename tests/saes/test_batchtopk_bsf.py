@@ -70,7 +70,7 @@ def test_BatchTopKTrainingBSF_threshold_tracks_the_smallest_active_block_norm():
 
     output = sae.training_forward_pass(_train_step_input(sae_in))
 
-    block_norms = sae.block_norms(output.feature_acts)
+    block_norms = output.feature_acts.unflatten(-1, (-1, 4)).norm(dim=-1)
     min_active_norm = block_norms[block_norms > 0].min().item()
     assert sae.topk_threshold.item() == pytest.approx(0.5 * min_active_norm)
 
@@ -93,8 +93,8 @@ def test_BatchTopKTrainingBSF_saves_as_a_JumpReLUBSF_that_matches_the_batch_topk
     # put the threshold between the smallest selected and the largest unselected
     # block norm, so a JumpReLU BSF with this threshold makes the same selection
     _, hidden_pre = sae.encode_with_hidden_pre(x)
-    block_norms = sae.block_norms(hidden_pre).detach()
-    selected = sae.block_norms(acts) > 0
+    block_norms = hidden_pre.unflatten(-1, (-1, 4)).norm(dim=-1).detach()
+    selected = acts.unflatten(-1, (-1, 4)).norm(dim=-1) > 0
     sae.topk_threshold.fill_(
         (block_norms[selected].min() + block_norms[~selected].max()).item() / 2
     )
