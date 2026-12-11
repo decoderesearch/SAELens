@@ -1672,3 +1672,25 @@ def test_exclude_special_tokens_matches_hooked_sae_transformer(
         hooked_cache[MLP_OUT_HOOK + ".hook_sae_output"],
         atol=1e-4,
     )
+
+
+def test_exclude_special_tokens_kept_when_saes_context_restores_previous_sae(
+    bridge_model: SAETransformerBridge,
+) -> None:
+    sae = make_random_sae(bridge_model)
+    replacement = make_random_sae(bridge_model)
+    _, clean_cache = bridge_model.run_with_cache(PROMPT, prepend_bos=True)
+
+    bridge_model.add_sae(sae, exclude_special_tokens=True)
+    with bridge_model.saes(saes=[replacement], exclude_special_tokens=False):
+        assert bridge_model._acts_to_saes[MLP_OUT_HOOK].exclude_special_tokens is False
+    assert bridge_model._acts_to_saes[MLP_OUT_HOOK].exclude_special_tokens is True
+
+    _, cache = bridge_model.run_with_cache(PROMPT, prepend_bos=True)
+    bridge_model.reset_saes()
+
+    assert_close(
+        cache[bridge_model.get_sae_hook_name(sae, "hook_sae_output")][:, 0],
+        clean_cache[bridge_model._resolve_hook_name(MLP_OUT_HOOK)][:, 0],
+        atol=1e-5,
+    )

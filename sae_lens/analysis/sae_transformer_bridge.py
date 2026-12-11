@@ -315,7 +315,11 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         sae.setup()
 
         if prev_wrapper is not None:
-            self.add_sae(prev_wrapper.sae, use_error_term=prev_wrapper.use_error_term)
+            self.add_sae(
+                prev_wrapper.sae,
+                use_error_term=prev_wrapper.use_error_term,
+                exclude_special_tokens=prev_wrapper.exclude_special_tokens,
+            )
 
     def reset_saes(
         self,
