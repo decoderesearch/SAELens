@@ -1,4 +1,3 @@
-import math
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -33,13 +32,11 @@ def _identity_jumprelu_training_bsf(d: int, **kwargs: Any) -> JumpReLUTrainingBS
     return sae
 
 
-def _train_step_input(
-    sae_in: torch.Tensor, dead_neuron_mask: torch.Tensor | None = None
-) -> TrainStepInput:
+def _train_step_input(sae_in: torch.Tensor) -> TrainStepInput:
     return TrainStepInput(
         sae_in=sae_in,
         coefficients={"l0": 1.0},
-        dead_neuron_mask=dead_neuron_mask,
+        dead_neuron_mask=None,
         n_training_steps=0,
         is_logging_step=False,
     )
@@ -149,38 +146,6 @@ def test_JumpReLUTrainingBSF_mse_loss_lowers_the_threshold_of_a_useful_inactive_
     assert_close(sae.threshold.grad, torch.tensor([expected_grad, 0.0]))
 
 
-def test_JumpReLUTrainingBSF_tanh_loss_charges_block_norm_times_block_decoder_norm():
-    sae = _identity_jumprelu_training_bsf(
-        d=4,
-        jumprelu_sparsity_loss_mode="tanh",
-        jumprelu_tanh_scale=0.5,
-        jumprelu_init_threshold=0.0,
-    )
-    sae.W_dec.data[2:] *= 2.0
-    x = torch.tensor([[0.3, -0.4, 0.6, 0.8]])
-
-    output = sae.training_forward_pass(_train_step_input(x))
-
-    # block norms are 0.5 and 1, block decoder Frobenius norms are sqrt(2) and 2 sqrt(2)
-    expected = math.tanh(0.5 * 0.5 * 2**0.5) + math.tanh(0.5 * 1.0 * 2 * 2**0.5)
-    assert output.losses["l0_loss"].item() == pytest.approx(expected)
-
-
-def test_JumpReLUTrainingBSF_pre_act_loss_pushes_dead_blocks_towards_threshold():
-    sae = _identity_jumprelu_training_bsf(
-        d=6, jumprelu_init_threshold=2.0, pre_act_loss_coefficient=0.1
-    )
-    # block norms are 0.5, 1 and 3. Blocks 0 and 2 are dead, and block 2 is above
-    # its threshold, so only block 0 contributes (2 - 0.5) * sqrt(2).
-    x = torch.tensor([[0.3, 0.4, 0.6, 0.8, 3.0, 0.0]])
-    dead_neuron_mask = torch.tensor([True, True, False, False, True, True])
-
-    output = sae.training_forward_pass(_train_step_input(x, dead_neuron_mask))
-
-    expected = 0.1 * (2.0 - 0.5) * 2**0.5
-    assert output.losses["pre_act_loss"].item() == pytest.approx(expected)
-
-
 def test_JumpReLUTrainingBSF_quadratic_loss_counts_active_blocks():
     sae = _identity_jumprelu_training_bsf(
         d=6,
@@ -225,11 +190,9 @@ def test_JumpReLUTrainingBSF_trains_with_SAETrainer_and_saves_as_JumpReLUBSF(
             d_in=8,
             d_sae=32,
             block_size=4,
-            jumprelu_sparsity_loss_mode="tanh",
             jumprelu_init_threshold=0.1,
             jumprelu_bandwidth=0.5,
             l0_coefficient=0.1,
-            pre_act_loss_coefficient=1e-3,
         )
     )
     x_eval = torch.randn(256, 8)
