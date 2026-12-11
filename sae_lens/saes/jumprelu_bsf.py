@@ -27,12 +27,20 @@ class JumpReLUBSFConfig(BSFConfig):
     Configuration class for a JumpReLUBSF.
 
     Args:
-        block_size (int): Number of latents per block. Inherited from BSFConfig.
+        block_size (int): Number of latents per block. Latent i is in block
+            i // block_size, so d_sae must be a multiple of block_size.
         d_in (int): Input dimension (dimensionality of the activations being encoded).
             Inherited from SAEConfig.
-        d_sae (int): Total number of latents (n_blocks * block_size).
+        d_sae (int): Total number of latents, a multiple of block_size.
             Inherited from SAEConfig.
     """
+
+    block_size: int = 4
+
+    @override
+    def __post_init__(self):
+        super().__post_init__()
+        _validate_block_size(self.d_sae, self.block_size)
 
     @override
     @classmethod
@@ -55,7 +63,11 @@ class JumpReLUBSF(BSF[JumpReLUBSFConfig]):
     def initialize_weights(self) -> None:
         super().initialize_weights()
         self.threshold = nn.Parameter(
-            torch.zeros(self.cfg.n_blocks, dtype=self.dtype, device=self.device)
+            torch.zeros(
+                self.cfg.d_sae // self.cfg.block_size,
+                dtype=self.dtype,
+                device=self.device,
+            )
         )
         self.b_enc = nn.Parameter(
             torch.zeros(self.cfg.d_sae, dtype=self.dtype, device=self.device)
@@ -69,13 +81,19 @@ class JumpReLUBSF(BSF[JumpReLUBSFConfig]):
         )
 
     @override
+    @torch.no_grad()
+    def get_W_dec_norm(self) -> torch.Tensor:
+        """The decoder norm of each latent's block, shape (d_sae,)."""
+        block_norms = _W_dec_block_norms(self)
+        return block_norms.repeat_interleave(self.cfg.block_size).clamp(min=1e-8)
+
+    @override
     def encode(self, x: torch.Tensor) -> torch.Tensor:
         sae_in = self.process_sae_in(x)
         hidden_pre = self.hook_sae_acts_pre(sae_in @ self.W_enc + self.b_enc)
-        block_mask = (self.block_norms(hidden_pre) > self.threshold).to(
-            hidden_pre.dtype
-        )
-        return self.hook_sae_acts_post(hidden_pre * self.expand_blocks(block_mask))
+        blocks = hidden_pre.unflatten(-1, (-1, self.cfg.block_size))
+        block_mask = (blocks.norm(dim=-1) > self.threshold).to(hidden_pre.dtype)
+        return self.hook_sae_acts_post((blocks * block_mask.unsqueeze(-1)).flatten(-2))
 
     @override
     def decode(self, feature_acts: torch.Tensor) -> torch.Tensor:
@@ -117,12 +135,13 @@ class JumpReLUTrainingBSFConfig(TrainingBSFConfig):
             to the thresholds alone.
         target_l0 (float | None): Target number of active blocks for the quadratic
             sparsity loss. Must be set in "quadratic" mode, and is ignored otherwise.
-        block_size (int): Number of latents per block. Inherited from BSFConfig.
+        block_size (int): Number of latents per block. Latent i is in block
+            i // block_size, so d_sae must be a multiple of block_size.
         decoder_init_norm (float | None): Norm to initialize each decoder row to.
             Use None to disable. Inherited from TrainingSAEConfig.
         d_in (int): Input dimension (dimensionality of the activations being encoded).
             Inherited from SAEConfig.
-        d_sae (int): Total number of latents (n_blocks * block_size).
+        d_sae (int): Total number of latents, a multiple of block_size.
             Inherited from SAEConfig.
     """
 
@@ -135,19 +154,22 @@ class JumpReLUTrainingBSFConfig(TrainingBSFConfig):
     jumprelu_tanh_scale: float = 4.0
     jumprelu_ste_to_input: bool = False
     target_l0: float | None = None
+    block_size: int = 4
 
     @override
     def __post_init__(self):
         super().__post_init__()
+        _validate_block_size(self.d_sae, self.block_size)
         if self.jumprelu_sparsity_loss_mode == "quadratic":
             if self.target_l0 is None:
                 raise ValueError(
                     "target_l0 must be set for quadratic sparsity loss mode."
                 )
-            if not 0 < self.target_l0 <= self.n_blocks:
+            n_blocks = self.d_sae // self.block_size
+            if not 0 < self.target_l0 <= n_blocks:
                 raise ValueError(
-                    f"target_l0 must be greater than 0 and at most n_blocks "
-                    f"({self.n_blocks}), got {self.target_l0}."
+                    f"target_l0 must be greater than 0 and at most the number of "
+                    f"blocks ({n_blocks}), got {self.target_l0}."
                 )
 
     @override
@@ -175,7 +197,7 @@ class JumpReLUTrainingBSF(TrainingBSF[JumpReLUTrainingBSFConfig]):
         # Kept in float32 whatever the BSF dtype, see JumpReLUTrainingSAE
         self.threshold = nn.Parameter(
             torch.full(
-                (cfg.n_blocks,),
+                (cfg.d_sae // cfg.block_size,),
                 cfg.jumprelu_init_threshold,
                 dtype=torch.float32,
                 device=self.device,
@@ -195,6 +217,13 @@ class JumpReLUTrainingBSF(TrainingBSF[JumpReLUTrainingBSFConfig]):
         return torch.arange(self.cfg.d_sae, device=self.W_dec.device) // (
             self.cfg.block_size
         )
+
+    @override
+    @torch.no_grad()
+    def get_W_dec_norm(self) -> torch.Tensor:
+        """The decoder norm of each latent's block, shape (d_sae,)."""
+        block_norms = _W_dec_block_norms(self)
+        return block_norms.repeat_interleave(self.cfg.block_size).clamp(min=1e-8)
 
     @override
     def _apply(self, *args: Any, **kwargs: Any) -> "JumpReLUTrainingBSF":
@@ -223,17 +252,18 @@ class JumpReLUTrainingBSF(TrainingBSF[JumpReLUTrainingBSFConfig]):
     ) -> tuple[torch.Tensor, torch.Tensor]:
         sae_in = self.process_sae_in(x)
         hidden_pre = self.hook_sae_acts_pre(sae_in @ self.W_enc + self.b_enc)
-        block_mask = self._block_step(hidden_pre)
+        blocks = hidden_pre.unflatten(-1, (-1, self.cfg.block_size))
+        block_mask = self._block_step(blocks.norm(dim=-1))
         feature_acts = self.hook_sae_acts_post(
-            hidden_pre * self.expand_blocks(block_mask)
+            (blocks * block_mask.unsqueeze(-1)).flatten(-2)
         )
         return feature_acts, hidden_pre
 
-    def _block_step(self, hidden_pre: torch.Tensor) -> torch.Tensor:
+    def _block_step(self, block_norms: torch.Tensor) -> torch.Tensor:
         """1 for blocks whose norm exceeds the threshold, with the STE gradient."""
         return Step.apply(
-            self.block_norms(hidden_pre),
-            self.threshold.to(hidden_pre.dtype),
+            block_norms,
+            self.threshold.to(block_norms.dtype),
             self.bandwidth,
             self.cfg.jumprelu_ste_to_input,
         )
@@ -246,10 +276,12 @@ class JumpReLUTrainingBSF(TrainingBSF[JumpReLUTrainingBSFConfig]):
         hidden_pre: torch.Tensor,
         sae_out: torch.Tensor,
     ) -> dict[str, torch.Tensor]:
-        W_dec_norm = self.W_dec_block_norms()
+        W_dec_norm = _W_dec_block_norms(self)
+        block_size = self.cfg.block_size
+        block_norms = hidden_pre.unflatten(-1, (-1, block_size)).norm(dim=-1)
         mode = self.cfg.jumprelu_sparsity_loss_mode
         if mode in ("step", "quadratic"):
-            l0 = self._block_step(hidden_pre).sum(dim=-1)
+            l0 = self._block_step(block_norms).sum(dim=-1)
             if mode == "quadratic":
                 target_l0 = self.cfg.target_l0
                 if target_l0 is None:
@@ -262,7 +294,7 @@ class JumpReLUTrainingBSF(TrainingBSF[JumpReLUTrainingBSFConfig]):
         elif mode == "tanh":
             per_item_l0_loss = torch.tanh(
                 self.cfg.jumprelu_tanh_scale
-                * self.block_norms(feature_acts)
+                * feature_acts.unflatten(-1, (-1, block_size)).norm(dim=-1)
                 * W_dec_norm
             ).sum(dim=-1)
         else:
@@ -274,10 +306,11 @@ class JumpReLUTrainingBSF(TrainingBSF[JumpReLUTrainingBSFConfig]):
             losses["pre_act_loss"] = calculate_pre_act_loss(
                 self.cfg.pre_act_loss_coefficient,
                 self.threshold.to(hidden_pre.dtype),
-                self.block_norms(hidden_pre),
+                block_norms,
+                # a block is dead when none of its latents fired recently
                 None
                 if dead_neuron_mask is None
-                else self.get_dead_block_mask(dead_neuron_mask),
+                else dead_neuron_mask.unflatten(-1, (-1, block_size)).all(dim=-1),
                 W_dec_norm,
             )
         return losses
@@ -300,6 +333,18 @@ class JumpReLUTrainingBSF(TrainingBSF[JumpReLUTrainingBSFConfig]):
 def _fold_W_dec_norm_jumprelu_bsf(bsf: JumpReLUBSF | JumpReLUTrainingBSF) -> None:
     # Folding scales each block's pre-activations, and so its norm, by the block's
     # decoder norm, so scale the block's threshold by the same factor.
-    block_norms = bsf.W_dec_block_norms().clamp(min=1e-8)
+    block_norms = _W_dec_block_norms(bsf).clamp(min=1e-8)
     bsf.fold_and_get_W_dec_norm()
     bsf.threshold.data = bsf.threshold.data * block_norms.to(bsf.threshold.dtype)
+
+
+def _validate_block_size(d_sae: int, block_size: int) -> None:
+    if block_size < 1 or d_sae % block_size != 0:
+        raise ValueError(
+            f"d_sae ({d_sae}) must be a positive multiple of block_size ({block_size})"
+        )
+
+
+def _W_dec_block_norms(bsf: JumpReLUBSF | JumpReLUTrainingBSF) -> torch.Tensor:
+    """Frobenius norm of each block of decoder rows, shape (n_blocks,)."""
+    return bsf.W_dec.unflatten(0, (-1, bsf.cfg.block_size)).norm(dim=(1, 2))

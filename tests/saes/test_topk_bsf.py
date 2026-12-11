@@ -10,6 +10,7 @@ from sae_lens.saes.topk_bsf import (
     TopKBSF,
     TopKBSFConfig,
     TopKTrainingBSF,
+    TopKTrainingBSFConfig,
     topk_block_mask,
 )
 from sae_lens.training.sae_trainer import SAETrainer
@@ -47,6 +48,22 @@ def _identity_topk_training_bsf(k: int, d: int, block_size: int) -> TopKTraining
         sae.W_enc.data = torch.eye(d)
         sae.W_dec.data = torch.eye(d)
     return sae
+
+
+@pytest.mark.parametrize("config_class", [TopKBSFConfig, TopKTrainingBSFConfig])
+@pytest.mark.parametrize("block_size", [0, 3])
+def test_TopKBSF_configs_reject_d_sae_that_is_not_a_multiple_of_block_size(
+    config_class: type[TopKBSFConfig | TopKTrainingBSFConfig], block_size: int
+):
+    with pytest.raises(ValueError, match="multiple of block_size"):
+        config_class(d_in=4, d_sae=8, block_size=block_size)
+
+
+def test_TopKBSF_get_W_dec_norm_gives_each_latent_the_frobenius_norm_of_its_block():
+    sae = TopKBSF(TopKBSFConfig(d_in=2, d_sae=4, block_size=2, k=1))
+    sae.W_dec.data = torch.tensor([[3.0, 0.0], [0.0, 4.0], [1.0, 0.0], [0.0, 0.0]])
+
+    assert_close(sae.get_W_dec_norm(), torch.tensor([5.0, 5.0, 1.0, 1.0]))
 
 
 def test_topk_block_mask_selects_the_k_largest_blocks_of_each_sample():
@@ -164,7 +181,7 @@ def test_TopKTrainingBSF_fold_W_dec_norm_leaves_outputs_unchanged():
 
     sae.fold_W_dec_norm()
 
-    assert_close(sae.W_dec_block_norms(), torch.ones(16))
+    assert_close(sae.W_dec.unflatten(0, (16, 4)).norm(dim=(1, 2)), torch.ones(16))
     assert_close(sae.encode(x), acts, atol=1e-5)
     assert_close(sae(x), out, atol=1e-5)
 
@@ -200,7 +217,9 @@ def test_TopKTrainingBSF_save_inference_model_loads_as_TopKBSF_with_same_outputs
     assert loaded.cfg.k == 4
     if rescale_acts_by_decoder_norm:
         # the block decoder norms are folded into the saved weights
-        assert_close(loaded.W_dec_block_norms(), torch.ones(16))
+        assert_close(
+            loaded.W_dec.unflatten(0, (16, 4)).norm(dim=(1, 2)), torch.ones(16)
+        )
     assert_close(loaded.encode(x), sae.encode(x), atol=1e-5)
     assert_close(loaded(x), sae(x), atol=1e-5)
 
