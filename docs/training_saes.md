@@ -319,6 +319,40 @@ cfg = LanguageModelSAERunnerConfig( # Full config would be defined here
 sparse_autoencoder = LanguageModelSAETrainingRunner(cfg).run()
 ```
 
+### Training Block-Sparse Featurizers (BSFs)
+
+<!-- prettier-ignore-start -->
+!!! warning "Warning: research architecture"
+    BSFs are mainly interesting for researchers studying multi-dimensional features. If you are looking for a standard, state-of-the-art SAE for most use-cases, we recommend using BatchTopK or JumpReLU SAEs.
+<!-- prettier-ignore-end -->
+
+Block-sparse featurizers (BSFs) split the `d_sae` latents into contiguous blocks of `block_size` latents and choose sparsity per block: each block is active or inactive as a whole, based on the L2 norm of its pre-activations. Latents in an active block keep their signed pre-activations, with no ReLU, so a block can represent a multi-dimensional feature such as a circle or a plane. Latents in inactive blocks are zero. Feature activations keep the usual `(..., d_sae)` shape, with latent `i` in block `i // block_size`. Since activations can be negative, check `acts != 0` rather than `acts > 0` when testing whether a latent fires.
+
+Three BSF architectures are available, mirroring their SAE counterparts:
+
+- `TopKTrainingBSFConfig` (`"topk_bsf"`): keeps the `k` blocks with the largest norms for every sample.
+- `BatchTopKTrainingBSFConfig` (`"batchtopk_bsf"`): keeps `k` blocks per sample on average across the batch. Like BatchTopK SAEs, these are saved as JumpReLU BSFs for inference.
+- `JumpReLUTrainingBSFConfig` (`"jumprelu_bsf"`): learns a threshold on the norm of each block with a straight-through estimator. It takes the same sparsity loss options as `JumpReLUTrainingSAEConfig`, with L0 counted in blocks. The `"tanh"` sparsity loss charges the norm of each block's activations times the Frobenius norm of its decoder block, which makes it a group lasso.
+
+Decoder norms are per block for BSFs, so `fold_W_dec_norm()` scales each decoder block to unit Frobenius norm and keeps the relative norms of the rows inside each block. Like TopK SAEs, TopK and BatchTopK BSFs set `rescale_acts_by_decoder_norm=True` during training by default, which selects blocks as if every decoder block had unit norm.
+
+```python
+from sae_lens import LanguageModelSAERunnerConfig, LanguageModelSAETrainingRunner, BatchTopKTrainingBSFConfig
+
+cfg = LanguageModelSAERunnerConfig( # Full config would be defined here
+    # ... other LanguageModelSAERunnerConfig parameters ...
+    sae=BatchTopKTrainingBSFConfig(
+        block_size=4, # Number of latents per block
+        k=16, # Average number of active blocks per sample
+        d_in=1024, # Must match your hook point
+        d_sae=16 * 1024, # Total number of latents, a multiple of block_size
+        # ... other common SAE parameters from SAEConfig if needed ...
+    ),
+    # ...
+)
+sparse_autoencoder = LanguageModelSAETrainingRunner(cfg).run()
+```
+
 ### Training Matching Pursuit SAEs
 
 <!-- prettier-ignore-start -->

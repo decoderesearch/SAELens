@@ -17,8 +17,10 @@ from sae_lens.saes.abstopk_sae import (
     AbsTopKSAEConfig,
     AbsTopKTrainingSAEConfig,
 )
+from sae_lens.saes.batchtopk_bsf import BatchTopKTrainingBSFConfig
 from sae_lens.saes.batchtopk_sae import BatchTopKTrainingSAEConfig
 from sae_lens.saes.gated_sae import GatedSAEConfig, GatedTrainingSAEConfig
+from sae_lens.saes.jumprelu_bsf import JumpReLUBSFConfig, JumpReLUTrainingBSFConfig
 from sae_lens.saes.jumprelu_sae import JumpReLUSAEConfig, JumpReLUTrainingSAEConfig
 from sae_lens.saes.matching_pursuit_sae import (
     MatchingPursuitSAEConfig,
@@ -35,6 +37,7 @@ from sae_lens.saes.sae import (
 )
 from sae_lens.saes.standard_sae import StandardSAEConfig, StandardTrainingSAEConfig
 from sae_lens.saes.temporal_sae import TemporalSAEConfig
+from sae_lens.saes.topk_bsf import TopKBSFConfig, TopKTrainingBSFConfig
 from sae_lens.saes.topk_sae import TopKSAEConfig, TopKTrainingSAEConfig
 from sae_lens.saes.transcoder import (
     JumpReLUSkipTranscoderConfig,
@@ -63,11 +66,14 @@ ALL_ARCHITECTURES = [
     "abstopk",
     "temporal",
     "matching_pursuit",
+    "topk_bsf",
+    "jumprelu_bsf",
 ]
 ALL_FOLDABLE_ARCHITECTURES = [
     "standard",
     "gated",
     "jumprelu",
+    "jumprelu_bsf",
 ]  # Architectures with fold W_dec to unit norm implementation
 ALL_TRAINING_ARCHITECTURES = list(SAE_TRAINING_CLASS_REGISTRY.keys())
 
@@ -176,6 +182,7 @@ class TrainingSAEConfigDict(TypedDict, total=False):
     residual_threshold: float  # for MatchingPursuitSAE
     max_iterations: int | None  # for MatchingPursuitSAE
     stop_on_duplicate_support: bool  # for MatchingPursuitSAE
+    block_size: int  # For BSFs
 
 
 class SAEConfigDict(TypedDict, total=False):
@@ -189,6 +196,7 @@ class SAEConfigDict(TypedDict, total=False):
     residual_threshold: float  # for matching pursuit
     max_iterations: int | None  # for MatchingPursuitSAE
     stop_on_duplicate_support: bool  # for MatchingPursuitSAE
+    block_size: int  # For BSFs
 
 
 # Helper to create the base runner config (reused by specific builders)
@@ -699,6 +707,129 @@ def build_matryoshka_batchtopk_sae_training_cfg(
     return build_matryoshka_batchtopk_runner_cfg(**kwargs).sae  # type: ignore
 
 
+# --- TopK BSF Builder ---
+def build_topk_bsf_runner_cfg(
+    **kwargs: Any,
+) -> LanguageModelSAERunnerConfig[TopKTrainingBSFConfig]:
+    """Helper to create a mock instance for TopK BSF."""
+    default_sae_config: TrainingSAEConfigDict = {
+        "d_in": 64,
+        "d_sae": 256,
+        "dtype": "float32",
+        "device": "cpu",
+        "normalize_activations": "none",
+        "decoder_init_norm": 0.1,
+        "apply_b_dec_to_input": False,
+        "block_size": 4,
+        "k": 4,
+        "rescale_acts_by_decoder_norm": True,
+    }
+    runner_cfg = _build_runner_config(
+        TopKTrainingBSFConfig,
+        cast(dict[str, Any], default_sae_config),
+        **kwargs,
+    )
+    _update_sae_metadata(runner_cfg)
+    return runner_cfg
+
+
+def build_topk_bsf_cfg(**kwargs: Any) -> TopKBSFConfig:
+    default_sae_config: SAEConfigDict = {
+        "k": 4,
+        "block_size": 4,
+        "d_in": 64,
+        "d_sae": 256,
+        "dtype": "float32",
+        "device": "cpu",
+        "normalize_activations": "none",
+    }
+    return TopKBSFConfig(**{**default_sae_config, **kwargs})  # type: ignore
+
+
+def build_topk_bsf_training_cfg(**kwargs: Any) -> TopKTrainingBSFConfig:
+    return build_topk_bsf_runner_cfg(**kwargs).sae  # type: ignore
+
+
+# --- BatchTopK BSF Builder ---
+def build_batchtopk_bsf_runner_cfg(
+    **kwargs: Any,
+) -> LanguageModelSAERunnerConfig[BatchTopKTrainingBSFConfig]:
+    """Helper to create a mock instance for BatchTopK BSF."""
+    default_sae_config: TrainingSAEConfigDict = {
+        "d_in": 64,
+        "d_sae": 256,
+        "dtype": "float32",
+        "device": "cpu",
+        "normalize_activations": "none",
+        "decoder_init_norm": 0.1,
+        "apply_b_dec_to_input": False,
+        "block_size": 4,
+        "k": 4,
+        "rescale_acts_by_decoder_norm": True,
+        "topk_threshold_lr": 0.02,
+    }
+    runner_cfg = _build_runner_config(
+        BatchTopKTrainingBSFConfig,
+        cast(dict[str, Any], default_sae_config),
+        **kwargs,
+    )
+    _update_sae_metadata(runner_cfg)
+    return runner_cfg
+
+
+def build_batchtopk_bsf_training_cfg(**kwargs: Any) -> BatchTopKTrainingBSFConfig:
+    return build_batchtopk_bsf_runner_cfg(**kwargs).sae  # type: ignore
+
+
+# --- JumpReLU BSF Builder ---
+def build_jumprelu_bsf_runner_cfg(
+    **kwargs: Any,
+) -> LanguageModelSAERunnerConfig[JumpReLUTrainingBSFConfig]:
+    """Helper to create a mock instance for JumpReLU BSF."""
+    default_sae_config: TrainingSAEConfigDict = {
+        "d_in": 64,
+        "d_sae": 256,
+        "dtype": "float32",
+        "device": "cpu",
+        "normalize_activations": "none",
+        "apply_b_dec_to_input": False,
+        "decoder_init_norm": 0.1,
+        "block_size": 4,
+        "jumprelu_sparsity_loss_mode": "step",
+        "jumprelu_tanh_scale": 4.0,
+        "jumprelu_ste_to_input": False,
+        "jumprelu_init_threshold": 0.001,
+        "jumprelu_bandwidth": 0.001,
+        "l0_coefficient": 0.3,
+        "l0_warm_up_steps": 0,
+        "target_l0": None,
+        "pre_act_loss_coefficient": None,
+    }
+    runner_cfg = _build_runner_config(
+        JumpReLUTrainingBSFConfig,
+        cast(dict[str, Any], default_sae_config),
+        **kwargs,
+    )
+    _update_sae_metadata(runner_cfg)
+    return runner_cfg
+
+
+def build_jumprelu_bsf_cfg(**kwargs: Any) -> JumpReLUBSFConfig:
+    default_sae_config: SAEConfigDict = {
+        "block_size": 4,
+        "d_in": 64,
+        "d_sae": 256,
+        "dtype": "float32",
+        "device": "cpu",
+        "normalize_activations": "none",
+    }
+    return JumpReLUBSFConfig(**{**default_sae_config, **kwargs})  # type: ignore
+
+
+def build_jumprelu_bsf_training_cfg(**kwargs: Any) -> JumpReLUTrainingBSFConfig:
+    return build_jumprelu_bsf_runner_cfg(**kwargs).sae  # type: ignore
+
+
 MODEL_CACHE: dict[str, bytes] = {}
 LOADED_MODELS: dict[str, HookedRootModule] = {}
 BOOTED_BRIDGES: dict[str, SAETransformerBridge] = {}
@@ -893,6 +1024,9 @@ SAE_TRAINING_CONFIG_BUILDERS = {
     "batchtopk": build_batchtopk_sae_training_cfg,
     "matryoshka_batchtopk": build_matryoshka_batchtopk_sae_training_cfg,
     "matching_pursuit": build_matching_pursuit_sae_training_cfg,
+    "topk_bsf": build_topk_bsf_training_cfg,
+    "batchtopk_bsf": build_batchtopk_bsf_training_cfg,
+    "jumprelu_bsf": build_jumprelu_bsf_training_cfg,
 }
 
 SAE_CONFIG_BUILDERS = {
@@ -909,6 +1043,8 @@ SAE_CONFIG_BUILDERS = {
     "jumprelu_skip_transcoder": partial(
         build_transcoder_cfg, JumpReLUSkipTranscoderConfig
     ),
+    "topk_bsf": build_topk_bsf_cfg,
+    "jumprelu_bsf": build_jumprelu_bsf_cfg,
 }
 
 SAE_RUNNER_CONFIG_BUILDERS = {
@@ -920,4 +1056,7 @@ SAE_RUNNER_CONFIG_BUILDERS = {
     "batchtopk": build_batchtopk_runner_cfg,
     "matryoshka_batchtopk": build_matryoshka_batchtopk_runner_cfg,
     "matching_pursuit": build_matching_pursuit_runner_cfg,
+    "topk_bsf": build_topk_bsf_runner_cfg,
+    "batchtopk_bsf": build_batchtopk_bsf_runner_cfg,
+    "jumprelu_bsf": build_jumprelu_bsf_runner_cfg,
 }
