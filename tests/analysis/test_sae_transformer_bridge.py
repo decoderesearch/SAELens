@@ -7,7 +7,7 @@ for the functionality it supports.
 from __future__ import annotations
 
 import copy
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 import torch
@@ -29,6 +29,7 @@ from sae_lens.saes.transcoder import (
     Transcoder,
     TranscoderConfig,
 )
+from sae_lens.util import get_special_token_ids
 from tests.helpers import (
     TINYSTORIES_MODEL,
     assert_close,
@@ -1376,3 +1377,298 @@ def test_resolve_hook_name_uses_first_existing_hook_in_list_valued_alias() -> No
     assert model._resolve_hook_name("hook_embed") == "embed.hook_out"
     model._hook_registry["embed_ln.hook_out"] = HookPoint()
     assert model._resolve_hook_name("hook_embed") == "embed_ln.hook_out"
+
+
+# =============================================================================
+# exclude_special_tokens tests
+# =============================================================================
+
+MLP_OUT_HOOK = "blocks.0.hook_mlp_out"
+
+
+def make_random_sae(
+    model: SAETransformerBridge, act_name: str = MLP_OUT_HOOK
+) -> SAE[Any]:
+    sae = make_sae(model.cfg.d_model, act_name)
+    random_params(sae)
+    return sae
+
+
+def test_exclude_special_tokens_stored_on_wrapper(
+    bridge_model: SAETransformerBridge,
+) -> None:
+    sae = make_random_sae(bridge_model)
+
+    bridge_model.add_sae(sae)
+    assert bridge_model._acts_to_saes[MLP_OUT_HOOK].exclude_special_tokens is False
+    bridge_model.reset_saes()
+
+    bridge_model.add_sae(sae, exclude_special_tokens=True)
+    assert bridge_model._acts_to_saes[MLP_OUT_HOOK].exclude_special_tokens is True
+    bridge_model.reset_saes()
+
+    bridge_model.add_sae(sae, exclude_special_tokens=[1, 2, 3])
+    assert bridge_model._acts_to_saes[MLP_OUT_HOOK].exclude_special_tokens == [1, 2, 3]
+    bridge_model.reset_saes()
+
+
+def test_exclude_special_tokens_context_manager_stores_setting(
+    bridge_model: SAETransformerBridge,
+) -> None:
+    sae = make_random_sae(bridge_model)
+    with bridge_model.saes(saes=[sae], exclude_special_tokens=True):
+        assert bridge_model._acts_to_saes[MLP_OUT_HOOK].exclude_special_tokens is True
+    assert len(bridge_model._acts_to_saes) == 0
+
+
+def test_exclude_special_tokens_bypasses_special_positions_only(
+    bridge_model: SAETransformerBridge,
+) -> None:
+    sae = make_random_sae(bridge_model)
+    tokens = bridge_model.to_tokens(PROMPT, prepend_bos=True)
+    is_special = torch.isin(
+        tokens, torch.tensor(get_special_token_ids(bridge_model.tokenizer))
+    )
+    assert is_special[0, 0]
+    assert not is_special.all()
+
+    _, clean_cache = bridge_model.run_with_cache(PROMPT, prepend_bos=True)
+    _, cache = bridge_model.run_with_cache_with_saes(
+        PROMPT, saes=[sae], exclude_special_tokens=True, prepend_bos=True
+    )
+
+    original = clean_cache[bridge_model._resolve_hook_name(MLP_OUT_HOOK)]
+    output = cache[bridge_model.get_sae_hook_name(sae, "hook_sae_output")]
+    assert_close(output[is_special], original[is_special], atol=1e-5)
+    assert_not_close(output[~is_special], original[~is_special], atol=1e-5)
+
+
+def test_exclude_special_tokens_false_applies_sae_at_bos(
+    bridge_model: SAETransformerBridge,
+) -> None:
+    sae = make_random_sae(bridge_model)
+
+    _, clean_cache = bridge_model.run_with_cache(PROMPT, prepend_bos=True)
+    _, cache = bridge_model.run_with_cache_with_saes(
+        PROMPT, saes=[sae], prepend_bos=True
+    )
+
+    original = clean_cache[bridge_model._resolve_hook_name(MLP_OUT_HOOK)]
+    output = cache[bridge_model.get_sae_hook_name(sae, "hook_sae_output")]
+    assert_not_close(output[:, 0], original[:, 0], atol=1e-5)
+
+
+def test_exclude_special_tokens_list_bypasses_only_listed_ids(
+    bridge_model: SAETransformerBridge,
+) -> None:
+    sae = make_random_sae(bridge_model)
+    tokens = bridge_model.to_tokens(PROMPT, prepend_bos=True)
+    target_id = int(tokens[0, 1].item())
+    is_target = tokens == target_id
+    assert is_target[0, 1]
+    assert not is_target[0, 0]
+
+    _, clean_cache = bridge_model.run_with_cache(PROMPT, prepend_bos=True)
+    _, cache = bridge_model.run_with_cache_with_saes(
+        PROMPT, saes=[sae], exclude_special_tokens=[target_id], prepend_bos=True
+    )
+
+    original = clean_cache[bridge_model._resolve_hook_name(MLP_OUT_HOOK)]
+    output = cache[bridge_model.get_sae_hook_name(sae, "hook_sae_output")]
+    assert_close(output[is_target], original[is_target], atol=1e-5)
+    assert_not_close(output[~is_target], original[~is_target], atol=1e-5)
+
+
+def test_exclude_special_tokens_empty_list_matches_false(
+    bridge_model: SAETransformerBridge,
+) -> None:
+    sae = make_random_sae(bridge_model)
+    _, cache_empty = bridge_model.run_with_cache_with_saes(
+        PROMPT, saes=[sae], exclude_special_tokens=[], prepend_bos=True
+    )
+    _, cache_false = bridge_model.run_with_cache_with_saes(
+        PROMPT, saes=[sae], exclude_special_tokens=False, prepend_bos=True
+    )
+    hook = bridge_model.get_sae_hook_name(sae, "hook_sae_output")
+    assert_close(cache_empty[hook], cache_false[hook], atol=1e-6)
+
+
+def test_exclude_special_tokens_zeroes_sae_error_at_excluded_positions(
+    bridge_model: SAETransformerBridge,
+) -> None:
+    sae = make_random_sae(bridge_model)
+    _, cache = bridge_model.run_with_cache_with_saes(
+        PROMPT,
+        saes=[sae],
+        use_error_term=True,
+        exclude_special_tokens=True,
+        prepend_bos=True,
+    )
+    error = cache[bridge_model.get_sae_hook_name(sae, "hook_sae_error")]
+    assert torch.all(error[:, 0] == 0)
+    assert error[:, 1:].abs().sum() > 0
+
+
+def test_exclude_special_tokens_run_with_saes_honours_flag(
+    bridge_model: SAETransformerBridge,
+) -> None:
+    sae = make_random_sae(bridge_model)
+
+    bridge_model.add_sae(sae, exclude_special_tokens=True)
+    expected = bridge_model(PROMPT, prepend_bos=True)
+    bridge_model.reset_saes()
+
+    logits = bridge_model.run_with_saes(
+        PROMPT, saes=[sae], exclude_special_tokens=True, prepend_bos=True
+    )
+    logits_without_flag = bridge_model.run_with_saes(
+        PROMPT, saes=[sae], prepend_bos=True
+    )
+
+    assert isinstance(logits, torch.Tensor)
+    assert isinstance(logits_without_flag, torch.Tensor)
+    assert_close(logits, expected, atol=1e-5)
+    assert_not_close(logits, logits_without_flag, atol=1e-5)
+    assert len(bridge_model._acts_to_saes) == 0
+
+
+def test_exclude_special_tokens_run_with_cache_with_saes_honours_flag(
+    bridge_model: SAETransformerBridge,
+) -> None:
+    sae = make_random_sae(bridge_model)
+    _, clean_cache = bridge_model.run_with_cache(PROMPT, prepend_bos=True)
+    logits, cache = bridge_model.run_with_cache_with_saes(
+        PROMPT, saes=[sae], exclude_special_tokens=True, prepend_bos=True
+    )
+    assert logits is not None
+    assert_close(
+        cache[bridge_model.get_sae_hook_name(sae, "hook_sae_output")][:, 0],
+        clean_cache[bridge_model._resolve_hook_name(MLP_OUT_HOOK)][:, 0],
+        atol=1e-5,
+    )
+    assert len(bridge_model._acts_to_saes) == 0
+
+
+def test_exclude_special_tokens_run_with_hooks_with_saes_honours_flag(
+    bridge_model: SAETransformerBridge,
+) -> None:
+    sae = make_random_sae(bridge_model)
+    _, clean_cache = bridge_model.run_with_cache(PROMPT, prepend_bos=True)
+    seen: list[torch.Tensor] = []
+
+    def record(act: torch.Tensor, hook: HookPoint) -> torch.Tensor:  # noqa: ARG001
+        seen.append(act.clone())
+        return act
+
+    logits = bridge_model.run_with_hooks_with_saes(
+        PROMPT,
+        saes=[sae],
+        fwd_hooks=[(bridge_model.get_sae_hook_name(sae, "hook_sae_output"), record)],
+        exclude_special_tokens=True,
+        prepend_bos=True,
+    )
+
+    assert logits is not None
+    assert len(seen) == 1
+    assert_close(
+        seen[0][:, 0],
+        clean_cache[bridge_model._resolve_hook_name(MLP_OUT_HOOK)][:, 0],
+        atol=1e-5,
+    )
+    assert len(bridge_model._acts_to_saes) == 0
+
+
+def test_exclude_special_tokens_mask_cleared_after_forward(
+    bridge_model: SAETransformerBridge,
+) -> None:
+    bridge_model.add_sae(make_random_sae(bridge_model), exclude_special_tokens=True)
+    wrapper = bridge_model._acts_to_saes[MLP_OUT_HOOK]
+
+    bridge_model(PROMPT)
+
+    assert wrapper._token_mask is None
+    bridge_model.reset_saes()
+
+
+def test_exclude_special_tokens_mask_cleared_when_forward_raises(
+    bridge_model: SAETransformerBridge,
+) -> None:
+    bridge_model.add_sae(make_random_sae(bridge_model), exclude_special_tokens=True)
+    wrapper = bridge_model._acts_to_saes[MLP_OUT_HOOK]
+
+    def raise_error(tensor: torch.Tensor, hook: HookPoint) -> torch.Tensor:  # noqa: ARG001
+        raise RuntimeError("boom")
+
+    # blocks.0.hook_in fires before any SAE wrapper runs, so only the forward override
+    # can clean the mask up
+    with pytest.raises(RuntimeError, match="boom"):
+        bridge_model.run_with_hooks(
+            PROMPT, fwd_hooks=[("blocks.0.hook_in", raise_error)]
+        )
+
+    assert wrapper._token_mask is None
+    bridge_model.reset_saes()
+
+
+def test_exclude_special_tokens_token_tensor_input_matches_string_input(
+    bridge_model: SAETransformerBridge,
+) -> None:
+    sae = make_random_sae(bridge_model)
+    tokens = bridge_model.to_tokens(PROMPT, prepend_bos=True)
+    hook = bridge_model.get_sae_hook_name(sae, "hook_sae_output")
+
+    _, string_cache = bridge_model.run_with_cache_with_saes(
+        PROMPT, saes=[sae], exclude_special_tokens=True, prepend_bos=True
+    )
+    _, tensor_cache = bridge_model.run_with_cache_with_saes(
+        tokens, saes=[sae], exclude_special_tokens=True
+    )
+
+    assert_close(tensor_cache[hook], string_cache[hook], atol=1e-5)
+
+
+def test_exclude_special_tokens_transcoder_bypasses_bos(
+    bridge_model: SAETransformerBridge,
+) -> None:
+    transcoder = Transcoder(
+        TranscoderConfig(
+            d_in=bridge_model.cfg.d_model,
+            d_sae=bridge_model.cfg.d_model * 2,
+            d_out=bridge_model.cfg.d_model,
+            apply_b_dec_to_input=False,
+            metadata=SAEMetadata(
+                hook_name="blocks.0.mlp.hook_in",
+                hook_name_out=MLP_OUT_HOOK,
+            ),
+        )
+    )
+    random_params(transcoder)
+    _, clean_cache = bridge_model.run_with_cache(PROMPT, prepend_bos=True)
+    _, cache = bridge_model.run_with_cache_with_saes(
+        PROMPT, saes=[transcoder], exclude_special_tokens=True, prepend_bos=True
+    )
+
+    original = clean_cache[bridge_model._resolve_hook_name(MLP_OUT_HOOK)]
+    output = cache[bridge_model.get_sae_hook_name(transcoder, "hook_sae_output")]
+    assert_close(output[:, 0], original[:, 0], atol=1e-5)
+    assert_not_close(output[:, 1:], original[:, 1:], atol=1e-5)
+
+
+@requires_hooked_transformer
+def test_exclude_special_tokens_matches_hooked_sae_transformer(
+    hooked_model: HookedSAETransformer, bridge_model: SAETransformerBridge
+) -> None:
+    sae = make_random_sae(bridge_model)
+
+    _, hooked_cache = hooked_model.run_with_cache_with_saes(
+        PROMPT, saes=[sae], exclude_special_tokens=True, prepend_bos=True
+    )
+    _, bridge_cache = bridge_model.run_with_cache_with_saes(
+        PROMPT, saes=[sae], exclude_special_tokens=True, prepend_bos=True
+    )
+
+    assert_close(
+        bridge_cache[bridge_model.get_sae_hook_name(sae, "hook_sae_output")],
+        hooked_cache[MLP_OUT_HOOK + ".hook_sae_output"],
+        atol=1e-4,
+    )
