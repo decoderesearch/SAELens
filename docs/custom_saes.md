@@ -36,21 +36,29 @@ Let's walk through creating a custom SAE architecture step by step. A classic SA
 We'll start by creating the configuration class for our new SAE. Most important is to override the `architecture` method to return a unique name for our new SAE type. We also need to add any extra fields that our new SAE class will require. Here, we'll add a list of widths for the inner matryoshka levels:
 
 ```python
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing_extensions import override
-from sae_lens import TopKTrainingSAEConfig, TopKTrainingSAE
+from sae_lens import TopKSAEConfig, TopKTrainingSAEConfig, TopKTrainingSAE
+from sae_lens.saes.sae import SAEConfig
 
 @dataclass
 class TopKMatryoshkaTrainingSAEConfig(TopKTrainingSAEConfig):
     """Configuration for TopK Matryoshka SAE training."""
 
-    inner_matryoshka_widths: list[int]
+    inner_matryoshka_widths: list[int] = field(default_factory=list)
 
     @override
     @classmethod
     def architecture(cls) -> str:
         return "topk_matryoshka"
+
+    @override
+    def get_inference_config_class(self) -> type[SAEConfig]:
+        # there is no "topk_matryoshka" inference SAE, so save as a TopK SAE
+        return TopKSAEConfig
 ```
+
+Since there is no inference SAE registered under `"topk_matryoshka"`, we override `get_inference_config_class` so the config knows which inference SAE it is saved as (here a standard TopK SAE). Without it, creating the config raises a `KeyError`.
 
 For instance, if our SAE has width 1024 and we want to use a matryoshka of width 128 and 256, we would set `inner_matryoshka_widths` to `[128, 256]`.
 
@@ -112,6 +120,7 @@ register_sae_training_class(
 Now you can use your custom training SAE in SAELens! You can train it using the standard training runner with our topk matryoshka training SAE config in the LLM training runner, like below:
 
 ```python
+import torch
 from sae_lens import LanguageModelSAERunnerConfig, LanguageModelSAETrainingRunner
 
 cfg = LanguageModelSAERunnerConfig(
@@ -155,6 +164,8 @@ Often you'll want to modify just the training procedure while keeping the same b
 If your training SAE has custom coefficients that you want to optionally warm up or decay during training, you can override the `get_coefficients` method to return a dictionary of coefficients.
 
 ```python
+from sae_lens.saes.sae import TrainCoefficientConfig
+
 @override
 def get_coefficients(self) -> dict[str, float | TrainCoefficientConfig]:
     """Define training coefficients including custom ones."""
@@ -220,12 +231,14 @@ A good example of this is the `BatchTopKTrainingSAE` class source code, which wr
 
 If you need to create a separate inference version (e.g., if your SAE architecture is not a simple training modification of the training procedure of an existing SAE), you'll need to also create and register an inference SAE class.
 
-Here, we'll demonstrate this process for a simple architecture we'll call a "GeluSAE", which uses `torch.nn.Gelu()` as the activation function. This is not actually a good idea, but it's a simple example to demonstrate the process.
+Here, we'll demonstrate this process for a simple architecture we'll call a "GeluSAE", which uses `torch.nn.GELU()` as the activation function. This is not actually a good idea, but it's a simple example to demonstrate the process.
 
 First, we'll define the configuration class for our new SAE.
 
 ```python
-from sae_lens.saes.sae import StandardSAEConfig
+from dataclasses import dataclass
+from typing_extensions import override
+from sae_lens import StandardSAEConfig
 
 @dataclass
 class GeluSAEConfig(StandardSAEConfig):
@@ -242,15 +255,16 @@ class GeluSAEConfig(StandardSAEConfig):
 Next, we'll define our new GeluSAE class, extending the `StandardSAE` class and overwriting any methods necessary.
 
 ```python
+from typing import Callable
+
 import torch
-import torch.nn as nn
 from typing_extensions import override
-from sae_lens.saes.sae import SAE
+from sae_lens import StandardSAE
 
 class GeluSAE(StandardSAE):
     """
     Gelu SAE for inference.
-    Uses `torch.nn.Gelu()` as the activation function.
+    Uses `torch.nn.GELU()` as the activation function.
     """
 
     cfg: GeluSAEConfig # type: ignore[assignment]
@@ -260,8 +274,8 @@ class GeluSAE(StandardSAE):
 
 
     @override
-    def get_activation_fn(self) -> callable:
-        return torch.nn.Gelu()
+    def get_activation_fn(self) -> Callable[[torch.Tensor], torch.Tensor]:
+        return torch.nn.GELU()
 ```
 
 Finally, we register the inference SAE class with SAELens so we can use it in the inference runner.
