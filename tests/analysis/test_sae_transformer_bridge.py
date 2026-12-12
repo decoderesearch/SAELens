@@ -788,6 +788,46 @@ def test_transcoder_context_manager_with_error_term(
     assert len(bridge_model._acts_to_saes) == 0
 
 
+def test_add_sae_replacing_transcoder_detaches_it_from_output_hook(
+    bridge_model: SAETransformerBridge,
+    transcoder: Transcoder,
+    bridge_original_logits: torch.Tensor,
+) -> None:
+    sae = make_sae(bridge_model.cfg.d_model, "blocks.0.mlp.hook_in")
+    bridge_model.add_sae(transcoder)
+    bridge_model.add_sae(sae, use_error_term=True)
+    assert_close(bridge_model(PROMPT), bridge_original_logits, atol=1e-4)
+
+    bridge_model.reset_saes()
+    output_hook = bridge_model._resolve_hook_name("blocks.0.hook_mlp_out")
+    assert isinstance(get_deep_attr(bridge_model, output_hook), HookPoint)
+    assert_close(bridge_model(PROMPT), bridge_original_logits, atol=1e-4)
+
+
+def test_add_transcoder_replacing_sae_detaches_it_from_input_hook(
+    bridge_model: SAETransformerBridge,
+    transcoder: Transcoder,
+    bridge_original_logits: torch.Tensor,
+) -> None:
+    input_hook = bridge_model._resolve_hook_name("blocks.0.mlp.hook_in")
+    output_hook = bridge_model._resolve_hook_name("blocks.0.hook_mlp_out")
+    _, clean_cache = bridge_model.run_with_cache(PROMPT)
+    sae = make_sae(bridge_model.cfg.d_model, "blocks.0.mlp.hook_in")
+    bridge_model.add_sae(sae)
+    bridge_model.add_sae(transcoder, use_error_term=True)
+    _, cache = bridge_model.run_with_cache(PROMPT)
+    assert_close(
+        cache[output_hook + ".hook_sae_output"]
+        - cache[output_hook + ".hook_sae_error"],
+        transcoder(clean_cache[input_hook]),
+        atol=1e-4,
+    )
+
+    bridge_model.reset_saes()
+    assert isinstance(get_deep_attr(bridge_model, input_hook), HookPoint)
+    assert_close(bridge_model(PROMPT), bridge_original_logits, atol=1e-4)
+
+
 def test_transcoder_run_with_cache(
     bridge_model: SAETransformerBridge,
     transcoder: Transcoder,

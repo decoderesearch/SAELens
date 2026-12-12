@@ -200,6 +200,12 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
             logger.warning(f"No hook found for output {output_hook_alias}. Skipping.")
             return
 
+        # Fully detach whatever is attached under this hook name before replacing it.
+        # A transcoder sits at its output hook, so overwriting only its
+        # _acts_to_saes entry would leave it spliced into the model.
+        if input_hook_alias in self._acts_to_saes:
+            self._reset_sae(input_hook_alias)
+
         bridge_disabled_hook_z_reshaping = False
         # Bridge hook aliases provide already-flattened (batch, pos, d_model) tensors,
         # unlike HookedTransformer's hook_z which provides (batch, pos, n_heads, d_head).
@@ -230,11 +236,6 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
                     is_permanent=True,
                 )
             self._transcoder_output_hooks[input_hook_alias] = output_hook_actual
-
-        # Attaching an SAE renames its hook points to their paths in this model. An
-        # SAE already attached here is being replaced, so give it its own names back.
-        if input_hook_alias in self._acts_to_saes:
-            self._acts_to_saes[input_hook_alias].sae.setup()
 
         # Store wrapper in _acts_to_saes and at output hook. The replaced HookPoint
         # stays in _hook_registry since TransformerBridge expects registry values to
