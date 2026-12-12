@@ -1104,11 +1104,10 @@ def test_get_sae_hook_name_matches_actual_cache_key(
 
     # The resolved key must be present in the cache.
     assert resolved_name in cache, f"Expected '{resolved_name}' in cache keys"
-    # The naive alias-based key must be absent.
+    # Like the bridge's own hook aliases, the alias-based key holds the same tensor.
     alias_based = f"{sae.cfg.metadata.hook_name}.hook_sae_acts_post"
-    assert (
-        alias_based not in cache
-    ), f"Alias key '{alias_based}' should not appear in Bridge cache"
+    assert alias_based in cache
+    assert_close(cache[alias_based], cache[resolved_name])
 
 
 def test_get_sae_hook_name_uses_transcoder_output_hook(
@@ -1694,3 +1693,132 @@ def test_exclude_special_tokens_kept_when_saes_context_restores_previous_sae(
         clean_cache[bridge_model._resolve_hook_name(MLP_OUT_HOOK)][:, 0],
         atol=1e-5,
     )
+
+
+RESID_POST_HOOK = "blocks.0.hook_resid_post"
+SAE_HOOK_SUFFIXES = [
+    "hook_sae_input",
+    "hook_sae_acts_post",
+    "hook_sae_output",
+]
+
+
+def test_alias_sae_hook_names_work_in_names_filter(
+    bridge_model: SAETransformerBridge,
+) -> None:
+    sae = make_random_sae(bridge_model, RESID_POST_HOOK)
+    alias_names = [f"{RESID_POST_HOOK}.{suffix}" for suffix in SAE_HOOK_SUFFIXES]
+
+    bridge_model.add_sae(sae)
+    _, alias_cache = bridge_model.run_with_cache(PROMPT, names_filter=alias_names)
+    _, resolved_cache = bridge_model.run_with_cache(
+        PROMPT,
+        names_filter=[
+            bridge_model.get_sae_hook_name(sae, suffix) for suffix in SAE_HOOK_SUFFIXES
+        ],
+    )
+    bridge_model.reset_saes()
+
+    assert set(alias_names) <= set(alias_cache.keys())
+    for suffix in SAE_HOOK_SUFFIXES:
+        assert_close(
+            alias_cache[f"{RESID_POST_HOOK}.{suffix}"],
+            resolved_cache[bridge_model.get_sae_hook_name(sae, suffix)],
+            atol=1e-5,
+        )
+    assert_close(
+        alias_cache[f"{RESID_POST_HOOK}.hook_sae_acts_post"],
+        sae.encode(alias_cache[f"{RESID_POST_HOOK}.hook_sae_input"]),
+        atol=1e-5,
+    )
+
+
+def test_alias_sae_hook_names_work_in_fwd_hooks(
+    bridge_model: SAETransformerBridge,
+) -> None:
+    sae = make_random_sae(bridge_model, RESID_POST_HOOK)
+    seen: dict[str, torch.Tensor] = {}
+
+    def set_acts_to_one(acts: torch.Tensor, hook: HookPoint) -> torch.Tensor:  # noqa: ARG001
+        seen["acts"] = acts.clone()
+        return torch.ones_like(acts)
+
+    bridge_model.add_sae(sae)
+    unhooked_logits = bridge_model(PROMPT)
+    alias_logits = bridge_model.run_with_hooks(
+        PROMPT, fwd_hooks=[(f"{RESID_POST_HOOK}.hook_sae_acts_post", set_acts_to_one)]
+    )
+    resolved_logits = bridge_model.run_with_hooks(
+        PROMPT,
+        fwd_hooks=[(bridge_model.get_sae_hook_name(sae), set_acts_to_one)],
+    )
+    bridge_model.reset_saes()
+
+    assert_not_close(alias_logits, unhooked_logits)
+    assert_close(alias_logits, resolved_logits, atol=1e-5)
+    assert seen["acts"].shape[-1] == sae.cfg.d_sae
+
+
+def test_alias_sae_hook_names_work_for_error_term(
+    bridge_model: SAETransformerBridge,
+) -> None:
+    sae = make_random_sae(bridge_model, RESID_POST_HOOK)
+    _, clean_cache = bridge_model.run_with_cache(PROMPT)
+    clean_resid = clean_cache[bridge_model._resolve_hook_name(RESID_POST_HOOK)]
+
+    _, cache = bridge_model.run_with_cache_with_saes(
+        PROMPT,
+        saes=[sae],
+        use_error_term=True,
+        names_filter=[
+            f"{RESID_POST_HOOK}.hook_sae_error",
+            f"{RESID_POST_HOOK}.hook_sae_output",
+            f"{RESID_POST_HOOK}.hook_sae_recons",
+        ],
+    )
+
+    assert_close(cache[f"{RESID_POST_HOOK}.hook_sae_output"], clean_resid, atol=1e-5)
+    assert_close(
+        cache[f"{RESID_POST_HOOK}.hook_sae_error"],
+        clean_resid - cache[f"{RESID_POST_HOOK}.hook_sae_recons"],
+        atol=1e-5,
+    )
+
+
+def test_alias_sae_hook_names_work_for_transcoder_output_hook(
+    bridge_model: SAETransformerBridge,
+) -> None:
+    transcoder = make_transcoder(bridge_model.cfg.d_model)
+    random_params(transcoder)
+    output_alias = transcoder.cfg.metadata.hook_name_out
+    input_alias = transcoder.cfg.metadata.hook_name
+    assert output_alias is not None and input_alias is not None
+    input_hook = bridge_model._resolve_hook_name(input_alias)
+    _, clean_cache = bridge_model.run_with_cache(PROMPT)
+
+    _, cache = bridge_model.run_with_cache_with_saes(
+        PROMPT,
+        saes=[transcoder],
+        names_filter=[f"{output_alias}.hook_sae_output"],
+    )
+
+    assert_close(
+        cache[f"{output_alias}.hook_sae_output"],
+        transcoder(clean_cache[input_hook]),
+    )
+
+
+def test_alias_sae_hook_names_removed_by_reset_saes(
+    bridge_model: SAETransformerBridge,
+) -> None:
+    sae = make_random_sae(bridge_model, RESID_POST_HOOK)
+    alias_name = f"{RESID_POST_HOOK}.hook_sae_acts_post"
+
+    bridge_model.add_sae(sae)
+    bridge_model.reset_saes()
+
+    _, cache = bridge_model.run_with_cache(PROMPT)
+
+    assert alias_name not in bridge_model.hook_dict
+    assert alias_name not in cache
+    assert bridge_model.get_sae_hook_name(sae) not in cache
