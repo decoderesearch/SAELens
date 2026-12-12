@@ -379,7 +379,11 @@ class SAE(HookedRootModule, Generic[T_SAE_CONFIG], ABC):
         if self.cfg.normalize_activations == "constant_norm_rescale":
 
             def run_time_activation_norm_fn_in(x: torch.Tensor) -> torch.Tensor:
-                self.x_norm_coeff = (self.cfg.d_in**0.5) / x.norm(dim=-1, keepdim=True)
+                target_norm = self.cfg.d_in**0.5
+                norms = x.norm(dim=-1, keepdim=True)
+                # Leave zero vectors unscaled and avoid division by zero in autograd.
+                safe_norms = norms.masked_fill(norms == 0, target_norm)
+                self.x_norm_coeff = target_norm / safe_norms
                 return x * self.x_norm_coeff
 
             def run_time_activation_norm_fn_out(x: torch.Tensor) -> torch.Tensor:

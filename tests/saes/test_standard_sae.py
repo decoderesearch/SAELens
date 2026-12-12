@@ -568,6 +568,26 @@ def test_StandardSAE_constant_norm_rescale():
     assert list(vars(sae).keys()) == pre_activation_vars
 
 
+@pytest.mark.parametrize("dtype", ["float32", "float16"])
+def test_StandardSAE_constant_norm_rescale_with_zero_input(dtype: str) -> None:
+    cfg = build_sae_cfg(
+        d_in=4, d_sae=4, dtype=dtype, normalize_activations="constant_norm_rescale"
+    )
+    sae = StandardSAE(cfg)
+    torch.nn.init.eye_(sae.W_enc)
+    torch.nn.init.eye_(sae.W_dec)
+    x = torch.tensor([[0, 0, 0, 0], [4, 0, 0, 0]], dtype=sae.dtype, requires_grad=True)
+
+    features = sae.encode(x)
+    assert_close(features, torch.tensor([[0, 0, 0, 0], [2, 0, 0, 0]], dtype=sae.dtype))
+    reconstruction = sae.decode(features)
+    assert_close(reconstruction, x)
+
+    reconstruction.sum().backward()
+    assert x.grad is not None
+    assert torch.isfinite(x.grad).all()
+
+
 def test_StandardSAE_layer_norm():
     cfg = build_sae_cfg(d_in=2, d_sae=3, normalize_activations="layer_norm")
 
