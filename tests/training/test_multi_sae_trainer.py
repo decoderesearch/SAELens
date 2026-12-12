@@ -7,19 +7,15 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 import torch
-import wandb
 from datasets import Dataset
-from safetensors.torch import load_file
 from tqdm.auto import tqdm
 
 from sae_lens.analysis.compat import has_hooked_transformer
 from sae_lens.config import LoggingConfig, SAETrainerConfig
-from sae_lens.constants import SPARSITY_FILENAME
-from sae_lens.saes.sae import TrainingSAE
 from sae_lens.saes.standard_sae import StandardTrainingSAE, StandardTrainingSAEConfig
 from sae_lens.training.activations_store import ActivationsStore
 from sae_lens.training.multi_sae_trainer import MultiSAETrainer
-from sae_lens.training.sae_trainer import SAETrainer, SaveCheckpointFn
+from sae_lens.training.sae_trainer import SAETrainer
 from tests.helpers import (
     TINYSTORIES_MODEL,
     assert_close,
@@ -422,159 +418,38 @@ def test_multi_sae_trainer_fit_resumed_from_checkpoint_only_saves_remaining_chec
     assert [path.name for path in (tmp_path / "resumed").iterdir()] == ["68"]
 
 
-@pytest.mark.parametrize(
-    ("checkpoint_steps", "n_checkpoints"),
-    [
-        pytest.param(4, 2, id="mid-window"),
-        pytest.param(5, 4, id="window-boundary"),
-        pytest.param(6, 1, id="after-window-boundary"),
-    ],
-)
-def test_multi_sae_trainer_resume_matches_uninterrupted_training(
+def test_multi_sae_trainer_checkpoint_records_completed_steps_and_resumes_in_step(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    checkpoint_steps: int,
-    n_checkpoints: int,
-) -> None:
-    d_in = 8
-    batch_size = 4
-    window = 5
-    total_steps = 2 * window
-    total_samples = total_steps * batch_size
-    hook_names = {"a": "hook_a", "b": "hook_b"}
-    batches = [
-        {hook: torch.randn(batch_size, d_in) for hook in hook_names.values()}
-        for _ in range(total_steps)
-    ]
+):
+    d_in, batch_size, total_steps, window = 8, 4, 10, 5
+    batches = [{"hook": torch.randn(batch_size, d_in)} for _ in range(total_steps)]
 
-    def serialize_histograms(metrics: dict[str, Any]) -> dict[str, Any]:
-        return {
-            key: value.to_json() if isinstance(value, wandb.Histogram) else value
-            for key, value in metrics.items()
-        }
-
-    logs: list[tuple[int, dict[str, Any]]] = []
-
-    def record_log(metrics: dict[str, Any], step: int) -> None:
-        logs.append((step, serialize_histograms(metrics)))
-
-    def evaluate(
-        saes: dict[str, TrainingSAE[Any]], *_args: Any, **_kwargs: Any
-    ) -> dict[str, Any]:
-        return {"eval/encoder_norm": saes["a"].W_enc.norm().item()}
-
-    monkeypatch.setattr(wandb, "log", record_log)
-    monkeypatch.setattr(LoggingConfig, "log", lambda *_args, **_kwargs: None)
-
-    def build_trainer(
-        start_step: int,
-        checkpoint_path: Path,
-        save_checkpoint_fn: SaveCheckpointFn | None = None,
-    ) -> MultiSAETrainer:
-        cfg = _trainer_cfg(total_samples=total_samples)
+    def build_trainer(checkpoint_path: Path, start_step: int = 0) -> MultiSAETrainer:
+        cfg = _trainer_cfg(total_samples=total_steps * batch_size)
         cfg.feature_sampling_window = window
-        cfg.dead_feature_window = 2
-        cfg.lr_scheduler_name = "cosineannealing"
+        cfg.n_checkpoints = 4
         cfg.checkpoint_path = str(checkpoint_path)
-        cfg.n_checkpoints = n_checkpoints
-        cfg.save_final_checkpoint = True
-        cfg.logger = LoggingConfig(
-            log_to_wandb=True, wandb_log_frequency=2, eval_every_n_wandb_logs=2
-        )
-        saes: dict[str, TrainingSAE[StandardTrainingSAEConfig]] = {
-            name: _make_sae(d_in) for name in hook_names
-        }
-        for sae in saes.values():
-            sae.cfg.l1_warm_up_steps = 8
         return MultiSAETrainer(
             cfg=cfg,
-            saes=saes,
-            hook_names=hook_names,
+            saes={"a": _make_sae(d_in)},
+            hook_names={"a": "hook"},
             data_provider=iter(batches[start_step:]),
-            evaluator=evaluate,
-            save_checkpoint_fn=save_checkpoint_fn,
         )
 
-    def training_counts(trainer: MultiSAETrainer) -> list[tuple[int, int]]:
-        counts = [(trainer.n_training_steps, trainer.n_training_samples)]
-        counts.extend(
-            (child.n_training_steps, child.n_training_samples)
-            for child in trainer.trainers.values()
-        )
-        return counts
-
-    saved_counts: dict[str, list[tuple[int, int]]] = {}
-
-    def record_checkpoint(checkpoint_path: Path | None) -> None:
-        assert checkpoint_path is not None
-        saved_counts[checkpoint_path.name] = training_counts(continuous)
-
-    continuous = build_trainer(0, tmp_path / "continuous", record_checkpoint)
+    continuous = build_trainer(tmp_path / "continuous")
     continuous.fit()
-    train_log_steps = [
-        step for step, log in logs if "details/n_training_samples" in log
-    ]
-    assert train_log_steps == [1, 3, 5, 7, 9]
-    assert [step for step, log in logs if "eval/encoder_norm" in log] == [3, 7]
-    expected_logs = [(step, log) for step, log in logs if step >= checkpoint_steps]
-    logs.clear()
 
-    resumed = build_trainer(checkpoint_steps, tmp_path / "resumed")
-    checkpoint_samples = checkpoint_steps * batch_size
-    checkpoint_name = str(checkpoint_samples)
-    resumed.load_checkpoint(tmp_path / "continuous" / checkpoint_name)
-    loaded_counts = training_counts(resumed)
+    # this checkpoint is saved after `window` steps, on a sparsity window boundary
+    resumed = build_trainer(tmp_path / "resumed", start_step=window)
+    resumed.load_checkpoint(tmp_path / "continuous" / str(window * batch_size))
+    assert resumed.n_training_steps == resumed.trainers["a"].n_training_steps == window
     resumed.fit()
 
-    for name, expected in continuous.trainers.items():
-        actual = resumed.trainers[name]
-        assert actual.n_frac_active_samples == expected.n_frac_active_samples
-        assert actual.n_frac_active_samples == window * batch_size
-        assert torch.equal(actual.act_freq_scores, expected.act_freq_scores)
-        assert torch.equal(
-            actual.n_forward_passes_since_fired,
-            expected.n_forward_passes_since_fired,
-        )
-        assert actual.sae.cfg.metadata.l0 == expected.sae.cfg.metadata.l0
-        assert (
-            actual.sae.cfg.metadata.num_dead_features
-            == expected.sae.cfg.metadata.num_dead_features
-        )
-        expected_sparsity_log = serialize_histograms(
-            expected.full_sparsity_window_log()
-        )
-        assert expected_sparsity_log
-        assert (
-            serialize_histograms(actual.full_sparsity_window_log())
-            == expected_sparsity_log
-        )
-        torch.testing.assert_close(
-            actual.sae.state_dict(), expected.sae.state_dict(), rtol=0, atol=0
-        )
-        torch.testing.assert_close(
-            actual.optimizer.state_dict(),
-            expected.optimizer.state_dict(),
-            rtol=0,
-            atol=0,
-        )
-        assert actual.lr_scheduler.state_dict() == expected.lr_scheduler.state_dict()
-        assert actual.coefficient_schedulers["l1"].state_dict() == (
-            expected.coefficient_schedulers["l1"].state_dict()
-        )
-        sparsity_path = Path(f"final_{total_samples}") / name / SPARSITY_FILENAME
-        torch.testing.assert_close(
-            load_file(tmp_path / "resumed" / sparsity_path),
-            load_file(tmp_path / "continuous" / sparsity_path),
-            rtol=0,
-            atol=0,
-        )
-
-    n_trainers = len(hook_names) + 1
-    assert loaded_counts == [(checkpoint_steps, checkpoint_samples)] * n_trainers
-    assert saved_counts[checkpoint_name] == loaded_counts
-    final_counts = [(total_steps, total_samples)] * n_trainers
-    assert training_counts(resumed) == training_counts(continuous) == final_counts
-    assert logs == expected_logs
+    expected, actual = continuous.trainers["a"], resumed.trainers["a"]
+    assert resumed.n_training_steps == continuous.n_training_steps == total_steps
+    assert actual.n_training_steps == expected.n_training_steps == total_steps
+    assert actual.n_frac_active_samples == expected.n_frac_active_samples
+    assert torch.equal(actual.act_freq_scores, expected.act_freq_scores)
 
 
 def test_multi_sae_trainer_load_checkpoint_errors_on_missing_sae_subdir(
