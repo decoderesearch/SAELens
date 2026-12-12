@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v6.57.1 (2026-12-12)
+
+### Fix
+
+* fix: increment n_training_steps before periodic checkpointing (#841) ([`d2a5d58`](https://github.com/decoderesearch/SAELens/commit/d2a5d58cb5e43eed6b0f4e658940e52b7465cc68))
+
 ## v6.57.0 (2026-12-12)
 
 ### Documentation
