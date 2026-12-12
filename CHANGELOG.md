@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## v6.57.0 (2026-12-12)
+
+### Documentation
+
+* docs: make the custom SAE guide&#39;s code examples run (#840) ([`97bbac4`](https://github.com/decoderesearch/SAELens/commit/97bbac4cb92e273b25757ef812070d1b584e5e45))
+
+### Feature
+
+* feat: support exclude_special_tokens in SAETransformerBridge (#843) ([`c740c21`](https://github.com/decoderesearch/SAELens/commit/c740c21812566b9aeda3c8d4a07c4a37dc829123))
+
+### Fix
+
+* fix: ignore zero activations in sparse hierarchy_modifier (#842) ([`98fb547`](https://github.com/decoderesearch/SAELens/commit/98fb5472122c8b1e16ef9e973a5323690bf92cd9))
+
 ## v6.56.17 (2026-12-09)
 
 ### Fix
