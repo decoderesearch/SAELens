@@ -339,6 +339,19 @@ logits = model.run_with_saes("Hello, world!", saes=[sae])
 logits, cache = model.run_with_cache_with_saes("Hello, world!", saes=[sae])
 ```
 
+### Skipping special tokens
+
+Pass `exclude_special_tokens=True` to leave the SAE out at special token positions (BOS, EOS, PAD, SEP and decoder-start). Those positions keep their original activations, and the SAE error term is zero there. Pass a list of token ids to choose the tokens yourself. The argument is accepted by `add_sae`, `saes`, `run_with_saes`, `run_with_cache_with_saes` and `run_with_hooks_with_saes`, and it defaults to `False`.
+
+```python
+logits, cache = model.run_with_cache_with_saes(
+    "Hello, world!", saes=[sae], exclude_special_tokens=True
+)
+
+# Only skip the token ids you list
+logits = model.run_with_saes("Hello, world!", saes=[sae], exclude_special_tokens=[0])
+```
+
 ### Supported Models
 
 `SAETransformerBridge` supports any model that TransformerBridge supports, including:
