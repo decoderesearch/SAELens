@@ -547,6 +547,24 @@ def test_run_with_hooks_with_saes(
     model.remove_all_hook_fns(including_permanent=True)
 
 
+def test_run_with_hooks_with_saes_use_error_term_restores_clean_output(
+    model: HookedSAETransformer,
+    original_logits: torch.Tensor,
+):
+    sae = get_hooked_sae(model, "blocks.0.hook_resid_pre")
+    random_params(sae)
+
+    with_error_term = model.run_with_hooks_with_saes(
+        prompt, saes=[sae], use_error_term=True, fwd_hooks=[]
+    )
+    without_error_term = model.run_with_hooks_with_saes(
+        prompt, saes=[sae], fwd_hooks=[]
+    )
+
+    assert_close(with_error_term, original_logits, atol=1e-4)
+    assert_not_close(without_error_term, original_logits)
+
+
 def test_steering_sae_latents_with_error_term_matches_adding_decoder_directions(
     model: HookedSAETransformer,
     original_logits: torch.Tensor,
