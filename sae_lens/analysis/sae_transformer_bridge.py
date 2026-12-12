@@ -440,6 +440,7 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         *model_args: Any,
         saes: SAE[Any] | list[SAE[Any]] = [],
         reset_saes_end: bool = True,
+        use_error_term: bool | None = None,
         exclude_special_tokens: bool | list[int] = False,
         fwd_hooks: list[tuple[str | Callable[..., Any], Callable[..., Any]]] = [],
         bwd_hooks: list[tuple[str | Callable[..., Any], Callable[..., Any]]] = [],
@@ -458,6 +459,8 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
             reset_saes_end: If True, all SAEs added during this run are removed
                 at the end, and previously attached SAEs are restored to their
                 original state. Default is True.
+            use_error_term: If provided, will set the use_error_term attribute
+                of all SAEs attached during this run to this value. Defaults to None.
             exclude_special_tokens: If True, bypasses the SAE at special token
                 positions (BOS, EOS, PAD, SEP, decoder-start) using the model
                 tokenizer, so those positions keep their original activations.
@@ -474,6 +477,7 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         with self.saes(
             saes=saes,
             reset_saes_end=reset_saes_end,
+            use_error_term=use_error_term,
             exclude_special_tokens=exclude_special_tokens,
         ):
             return self.run_with_hooks(

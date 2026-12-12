@@ -287,6 +287,7 @@ class HookedSAETransformer(HookedTransformer):
         *model_args: Any,
         saes: SAE[Any] | list[SAE[Any]] = [],
         reset_saes_end: bool = True,
+        use_error_term: bool | None = None,
         exclude_special_tokens: bool | list[int] = False,
         fwd_hooks: list[tuple[str | Callable, Callable]] = [],  # type: ignore
         bwd_hooks: list[tuple[str | Callable, Callable]] = [],  # type: ignore
@@ -303,6 +304,7 @@ class HookedSAETransformer(HookedTransformer):
             *model_args: Positional arguments for the model forward pass
             saes: (SAE | list[SAE]) The SAEs to be attached for this forward pass
             reset_saes_end: (bool) If True, all SAEs added during this run are removed at the end, and previously attached SAEs are restored to their original state. (default: True)
+            use_error_term: (bool | None) If provided, will set the use_error_term attribute of all SAEs attached during this run to this value. Defaults to None.
             exclude_special_tokens: (bool | list[int]) If True, bypasses the SAE at special token positions (BOS, EOS, PAD, SEP, decoder-start) using the model tokenizer. Pass a list of token IDs to specify custom exclusions. Defaults to False.
             fwd_hooks: (list[tuple[str | Callable, Callable]]) List of forward hooks to apply
             bwd_hooks: (list[tuple[str | Callable, Callable]]) List of backward hooks to apply
@@ -313,6 +315,7 @@ class HookedSAETransformer(HookedTransformer):
         with self.saes(
             saes=saes,
             reset_saes_end=reset_saes_end,
+            use_error_term=use_error_term,
             exclude_special_tokens=exclude_special_tokens,
         ):
             return self.run_with_hooks(

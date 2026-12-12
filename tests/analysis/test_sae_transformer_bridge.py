@@ -1822,3 +1822,20 @@ def test_alias_sae_hook_names_removed_by_reset_saes(
     assert alias_name not in bridge_model.hook_dict
     assert alias_name not in cache
     assert bridge_model.get_sae_hook_name(sae) not in cache
+
+
+def test_run_with_hooks_with_saes_use_error_term_restores_clean_output(
+    bridge_model: SAETransformerBridge,
+) -> None:
+    sae = make_random_sae(bridge_model, RESID_POST_HOOK)
+    clean_logits = bridge_model(PROMPT)
+
+    with_error_term = bridge_model.run_with_hooks_with_saes(
+        PROMPT, saes=[sae], use_error_term=True, fwd_hooks=[]
+    )
+    without_error_term = bridge_model.run_with_hooks_with_saes(
+        PROMPT, saes=[sae], fwd_hooks=[]
+    )
+
+    assert_close(with_error_term, clean_logits, atol=1e-4)
+    assert_not_close(without_error_term, clean_logits)
