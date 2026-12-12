@@ -197,8 +197,8 @@ class SAETrainer(Generic[T_TRAINING_SAE, T_TRAINING_SAE_CONFIG]):
                 self._log_train_step(step_output)
                 self._run_and_log_evals()
 
-            self._checkpoint_if_needed()
             self.n_training_steps += 1
+            self._checkpoint_if_needed()
             self._update_pbar(step_output, pbar)
 
         # the last sparsity window is not reset, so it has not been logged yet
@@ -296,7 +296,7 @@ class SAETrainer(Generic[T_TRAINING_SAE, T_TRAINING_SAE_CONFIG]):
         `MultiSAETrainer`). Moves the batch onto the SAE's device, advances
         `n_training_samples`, applies the activation scaler, and runs the
         train step. Does NOT advance `n_training_steps` — callers do that
-        after they're done with this step's logging/checkpointing.
+        after this step's logging and before checkpointing.
         """
         batch = batch.to(self.sae.device)
         self.n_training_samples += batch.shape[0]

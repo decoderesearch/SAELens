@@ -418,6 +418,40 @@ def test_multi_sae_trainer_fit_resumed_from_checkpoint_only_saves_remaining_chec
     assert [path.name for path in (tmp_path / "resumed").iterdir()] == ["68"]
 
 
+def test_multi_sae_trainer_checkpoint_records_completed_steps_and_resumes_in_step(
+    tmp_path: Path,
+):
+    d_in, batch_size, total_steps, window = 8, 4, 10, 5
+    batches = [{"hook": torch.randn(batch_size, d_in)} for _ in range(total_steps)]
+
+    def build_trainer(checkpoint_path: Path, start_step: int = 0) -> MultiSAETrainer:
+        cfg = _trainer_cfg(total_samples=total_steps * batch_size)
+        cfg.feature_sampling_window = window
+        cfg.n_checkpoints = 4
+        cfg.checkpoint_path = str(checkpoint_path)
+        return MultiSAETrainer(
+            cfg=cfg,
+            saes={"a": _make_sae(d_in)},
+            hook_names={"a": "hook"},
+            data_provider=iter(batches[start_step:]),
+        )
+
+    continuous = build_trainer(tmp_path / "continuous")
+    continuous.fit()
+
+    # this checkpoint is saved after `window` steps, on a sparsity window boundary
+    resumed = build_trainer(tmp_path / "resumed", start_step=window)
+    resumed.load_checkpoint(tmp_path / "continuous" / str(window * batch_size))
+    assert resumed.n_training_steps == resumed.trainers["a"].n_training_steps == window
+    resumed.fit()
+
+    expected, actual = continuous.trainers["a"], resumed.trainers["a"]
+    assert resumed.n_training_steps == continuous.n_training_steps == total_steps
+    assert actual.n_training_steps == expected.n_training_steps == total_steps
+    assert actual.n_frac_active_samples == expected.n_frac_active_samples
+    assert torch.equal(actual.act_freq_scores, expected.act_freq_scores)
+
+
 def test_multi_sae_trainer_load_checkpoint_errors_on_missing_sae_subdir(
     ts_model: HookedTransformer, dataset: Dataset, tmp_path: Path
 ):

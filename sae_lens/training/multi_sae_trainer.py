@@ -134,12 +134,11 @@ class MultiSAETrainer:
                 self._log_train_step(step_outputs)
                 self._run_and_log_evals()
 
-            self._checkpoint_if_needed()
-
             for trainer in self.trainers.values():
                 trainer.n_training_steps += 1
             self.n_training_steps += 1
 
+            self._checkpoint_if_needed()
             self._update_pbar(step_outputs, pbar)
 
         self._maybe_log_sparsity(final=True)

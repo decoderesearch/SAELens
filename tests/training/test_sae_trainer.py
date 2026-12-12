@@ -656,6 +656,44 @@ def test_SAETrainer_fit_resumed_from_checkpoint_only_saves_remaining_checkpoints
     assert [path.name for path in (tmp_path / "resumed").iterdir()] == ["85"]
 
 
+def test_SAETrainer_checkpoint_records_completed_steps_and_resumes_in_step(
+    tmp_path: Path,
+):
+    d_in, batch_size, total_steps, window = 4, 4, 10, 5
+    batches = torch.randn(total_steps, batch_size, d_in)
+
+    def build_trainer(
+        name: str, start_step: int = 0
+    ) -> SAETrainer[StandardTrainingSAE, StandardTrainingSAEConfig]:
+        return SAETrainer(
+            cfg=SAETrainerConfig(
+                total_training_samples=total_steps * batch_size,
+                train_batch_size_samples=batch_size,
+                lr_end=3e-5,
+                feature_sampling_window=window,
+                n_checkpoints=4,
+                checkpoint_path=str(tmp_path / name),
+            ),
+            sae=StandardTrainingSAE(StandardTrainingSAEConfig(d_in=d_in, d_sae=8)),
+            data_provider=iter(batches[start_step:]),
+        )
+
+    continuous = build_trainer("continuous")
+    continuous.fit()
+
+    # this checkpoint is saved after `window` steps, on a sparsity window boundary
+    resumed = build_trainer("resumed", start_step=window)
+    checkpoint = tmp_path / "continuous" / str(window * batch_size)
+    resumed.sae.load_weights_from_checkpoint(checkpoint)
+    resumed.load_trainer_state(checkpoint)
+    assert resumed.n_training_steps == window
+    resumed.fit()
+
+    assert resumed.n_training_steps == continuous.n_training_steps == total_steps
+    assert resumed.n_frac_active_samples == continuous.n_frac_active_samples
+    assert torch.equal(resumed.act_freq_scores, continuous.act_freq_scores)
+
+
 def test_sae_trainer_saves_final_checkpoint_when_enabled(
     ts_model: HookedTransformer,
     tmp_path: Path,
