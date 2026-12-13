@@ -529,6 +529,25 @@ class SAE(HookedRootModule, Generic[T_SAE_CONFIG], ABC):
 
         return super().to(*args, **kwargs)
 
+    @override
+    def _apply(self: T_SAE, *args: Any, **kwargs: Any) -> T_SAE:
+        out = super()._apply(*args, **kwargs)
+        # half(), cuda(), cpu() and the other nn.Module casts bypass to(), so
+        # follow W_dec instead.
+        # A device without an index (as to("cuda") stores it) is left alone.
+        W_dec = self._parameters.get("W_dec")
+        if W_dec is not None:
+            if W_dec.dtype != self.dtype:
+                self.dtype = W_dec.dtype
+                self.cfg.dtype = dtype_to_str(W_dec.dtype)
+            if W_dec.device.type != self.device.type or (
+                self.device.index is not None
+                and W_dec.device.index != self.device.index
+            ):
+                self.device = W_dec.device
+                self.cfg.device = str(W_dec.device)
+        return out
+
     def process_sae_in(self, sae_in: torch.Tensor) -> torch.Tensor:
         sae_in = sae_in.to(self.dtype)
         sae_in = self.reshape_fn_in(sae_in)

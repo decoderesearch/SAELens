@@ -26,6 +26,7 @@ from sae_lens.saes.sae import (
 )
 from sae_lens.saes.standard_sae import StandardTrainingSAE
 from sae_lens.training.activation_scaler import ActivationScaler
+from sae_lens.util import dtype_to_str
 from tests.helpers import (
     ALL_ARCHITECTURES,
     ALL_FOLDABLE_ARCHITECTURES,
@@ -491,6 +492,42 @@ def test_TrainingSAE_fold_activation_whitening_float32_matches_within_1e_5():
     # float32 rounding scales with the largest outputs, not with each element
     output_scale = whitened_outputs.abs().max().item()
     assert_close(sae(inputs), whitened_outputs, atol=1e-5 * output_scale, rtol=1e-5)
+
+
+@pytest.mark.parametrize("architecture", ALL_ARCHITECTURES)
+@pytest.mark.parametrize(
+    ("method", "dtype"),
+    [
+        ("half", torch.float16),
+        ("bfloat16", torch.bfloat16),
+        ("double", torch.float64),
+    ],
+)
+@torch.no_grad()
+def test_SAE_dtype_conversion_methods_update_dtype(
+    architecture: str, method: str, dtype: torch.dtype
+):
+    cfg = build_sae_cfg_for_arch(architecture, dtype="float32")
+    sae = SAE.from_dict(cfg.to_dict())
+
+    getattr(sae, method)()
+
+    assert sae.W_dec.dtype == dtype
+    assert sae.dtype == dtype
+    assert sae.cfg.dtype == dtype_to_str(dtype)
+    assert sae(torch.randn(2, 3, cfg.d_in, dtype=dtype)).dtype == dtype
+
+
+@pytest.mark.parametrize("architecture", ALL_ARCHITECTURES)
+def test_SAE_to_empty_updates_device(architecture: str):
+    cfg = build_sae_cfg_for_arch(architecture, device="cpu")
+    sae = SAE.from_dict(cfg.to_dict())
+
+    sae.to_empty(device="meta")
+
+    assert sae.W_dec.device == torch.device("meta")
+    assert sae.device == torch.device("meta")
+    assert sae.cfg.device == "meta"
 
 
 @pytest.mark.parametrize("architecture", ALL_ARCHITECTURES)
