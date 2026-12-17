@@ -339,6 +339,17 @@ logits = model.run_with_saes("Hello, world!", saes=[sae])
 logits, cache = model.run_with_cache_with_saes("Hello, world!", saes=[sae])
 ```
 
+### SAE hook names
+
+The hooks inside an attached SAE (`hook_sae_input`, `hook_sae_acts_post`, `hook_sae_output`, `hook_sae_error` and so on) can be addressed with the same alias you attached the SAE at, as with `HookedSAETransformer`, for example `blocks.12.hook_resid_post.hook_sae_acts_post`. Like the bridge's own hook aliases, the alias and the resolved name (what `model.get_sae_hook_name(sae)` returns, e.g. `blocks.12.hook_out.hook_sae_acts_post`) point to the same hook, so both work in `names_filter` and `fwd_hooks`, and an unfiltered cache contains both keys.
+
+```python
+model.add_sae(sae)
+logits, cache = model.run_with_cache(
+    "Hello, world!", names_filter=[sae.cfg.metadata.hook_name + ".hook_sae_acts_post"]
+)
+```
+
 ### Skipping special tokens
 
 Pass `exclude_special_tokens=True` to leave the SAE out at special token positions (BOS, EOS, PAD, SEP and decoder-start). Those positions keep their original activations, and the SAE error term is zero there. Pass a list of token ids to choose the tokens yourself. The argument is accepted by `add_sae`, `saes`, `run_with_saes`, `run_with_cache_with_saes` and `run_with_hooks_with_saes`, and it defaults to `False`.

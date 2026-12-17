@@ -308,7 +308,8 @@ class SAE(HookedRootModule, Generic[T_SAE_CONFIG], ABC):
         if value and not self._use_error_term:
             warnings.warn(
                 "Setting use_error_term directly on SAE is deprecated. "
-                "Use HookedSAETransformer.add_sae(sae, use_error_term=True) instead. "
+                "Use HookedSAETransformer.add_sae(sae, use_error_term=True) or "
+                "SAETransformerBridge.add_sae(sae, use_error_term=True) instead. "
                 "This will be removed in a future version.",
                 DeprecationWarning,
                 stacklevel=2,
