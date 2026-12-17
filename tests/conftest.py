@@ -2,7 +2,7 @@ import os
 import random
 import shutil
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from functools import wraps
 from pathlib import Path
 from typing import Any
@@ -11,7 +11,8 @@ import numpy as np
 import pytest
 import torch
 import wandb
-from huggingface_hub import HfApi
+from huggingface_hub import HfApi, file_download
+from huggingface_hub.errors import RemoteEntryNotFoundError
 
 from sae_lens.saes.sae import SAE
 from sae_lens.saes.standard_sae import StandardSAEConfig
@@ -28,24 +29,55 @@ os.environ["SPARSIFY_DISABLE_TRITON"] = "1"
 os.environ["DISABLE_SAFETENSORS_CONVERSION"] = "true"
 
 
+def _memoize(fn: Callable[..., Any], key: Callable[..., str]) -> Callable[..., Any]:
+    cache: dict[str, Any] = {}
+
+    @wraps(fn)
+    def memoized(*args: Any, **kwargs: Any) -> Any:
+        k = key(*args, **kwargs)
+        if k not in cache:
+            try:
+                cache[k] = fn(*args, **kwargs)
+            # A missing file stays missing, e.g. a repo with no chat templates folder
+            except RemoteEntryNotFoundError as e:
+                cache[k] = e
+        if isinstance(cache[k], RemoteEntryNotFoundError):
+            raise cache[k]
+        return cache[k]
+
+    return memoized
+
+
+def _hf_api_key(self: HfApi, *args: Any, **kwargs: Any) -> str:  # noqa: ARG001
+    return repr((args, sorted(kwargs.items())))
+
+
+def _hf_file_metadata_key(url: str, *args: Any, **kwargs: Any) -> str:  # noqa: ARG001
+    return url
+
+
 @pytest.fixture(autouse=True, scope="session")
-def memoize_hf_list_repo_files() -> Iterator[None]:
-    # TransformerLens calls HfApi.list_repo_files every time it loads a NeelNanda/*
-    # model (e.g. gelu-1l). This API call bypasses the HF cache, so CI hits HF's
-    # rate limit, especially on fork PRs which don't get HF_TOKEN. Repo file lists
-    # don't change during a test run, so fetch each one once per worker.
-    original = HfApi.list_repo_files
-    cache: dict[tuple[str, frozenset[tuple[str, Any]]], list[str]] = {}
-
-    @wraps(original)
-    def memoized(self: HfApi, repo_id: str, **kwargs: Any) -> list[str]:
-        key = (repo_id, frozenset(kwargs.items()))
-        if key not in cache:
-            cache[key] = original(self, repo_id, **kwargs)
-        return list(cache[key])
-
+def memoize_hf_hub_metadata() -> Iterator[None]:
+    # Every model, tokenizer and dataset load asks the HF API about the repo again (its
+    # revision, its files, a file's metadata), even when the files are cached. CI
+    # jobs share HF's limit of 2500 API requests per 5 minutes (fork PRs, which don't
+    # get HF_TOKEN, share a per-IP limit), and hit it. Repos don't change during a test
+    # run, so ask each question once per worker.
+    list_repo_tree = HfApi.list_repo_tree
     with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setattr(HfApi, "list_repo_files", memoized)
+        monkeypatch.setattr(
+            HfApi, "resolve_revision", _memoize(HfApi.resolve_revision, _hf_api_key)
+        )
+        monkeypatch.setattr(
+            HfApi,
+            "list_repo_tree",
+            _memoize(lambda *a, **k: tuple(list_repo_tree(*a, **k)), _hf_api_key),
+        )
+        monkeypatch.setattr(
+            file_download,
+            "get_hf_file_metadata",
+            _memoize(file_download.get_hf_file_metadata, _hf_file_metadata_key),
+        )
         yield
 
 
