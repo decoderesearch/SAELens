@@ -7,21 +7,29 @@ from typing import TYPE_CHECKING
 logger = logging.getLogger(__name__)
 
 from sae_lens.saes import (
+    BSF,
     SAE,
     AbsTopKSAE,
     AbsTopKSAEConfig,
     AbsTopKTrainingSAE,
     AbsTopKTrainingSAEConfig,
+    BatchTopKTrainingBSF,
+    BatchTopKTrainingBSFConfig,
     BatchTopKTrainingSAE,
     BatchTopKTrainingSAEConfig,
+    BSFConfig,
     GatedSAE,
     GatedSAEConfig,
     GatedTrainingSAE,
     GatedTrainingSAEConfig,
+    JumpReLUBSF,
+    JumpReLUBSFConfig,
     JumpReLUSAE,
     JumpReLUSAEConfig,
     JumpReLUSkipTranscoder,
     JumpReLUSkipTranscoderConfig,
+    JumpReLUTrainingBSF,
+    JumpReLUTrainingBSFConfig,
     JumpReLUTrainingSAE,
     JumpReLUTrainingSAEConfig,
     JumpReLUTranscoder,
@@ -41,10 +49,16 @@ from sae_lens.saes import (
     StandardTrainingSAEConfig,
     TemporalSAE,
     TemporalSAEConfig,
+    TopKBSF,
+    TopKBSFConfig,
     TopKSAE,
     TopKSAEConfig,
+    TopKTrainingBSF,
+    TopKTrainingBSFConfig,
     TopKTrainingSAE,
     TopKTrainingSAEConfig,
+    TrainingBSF,
+    TrainingBSFConfig,
     TrainingSAE,
     TrainingSAEConfig,
     Transcoder,
@@ -141,6 +155,20 @@ __all__ = [
     "MultiSAETrainingRunner",
     "MultiSAETrainingRunnerConfig",
     "SAETransformerBridge",
+    "BSF",
+    "BSFConfig",
+    "TrainingBSF",
+    "TrainingBSFConfig",
+    "TopKBSF",
+    "TopKBSFConfig",
+    "TopKTrainingBSF",
+    "TopKTrainingBSFConfig",
+    "BatchTopKTrainingBSF",
+    "BatchTopKTrainingBSFConfig",
+    "JumpReLUBSF",
+    "JumpReLUBSFConfig",
+    "JumpReLUTrainingBSF",
+    "JumpReLUTrainingBSFConfig",
 ]
 
 # Conditional export for HookedSAETransformer (HookedTransformer was removed in transformer-lens v4)
@@ -192,4 +220,13 @@ register_sae_class("temporal", TemporalSAE, TemporalSAEConfig)
 register_sae_class("matching_pursuit", MatchingPursuitSAE, MatchingPursuitSAEConfig)
 register_sae_training_class(
     "matching_pursuit", MatchingPursuitTrainingSAE, MatchingPursuitTrainingSAEConfig
+)
+register_sae_class("topk_bsf", TopKBSF, TopKBSFConfig)
+register_sae_training_class("topk_bsf", TopKTrainingBSF, TopKTrainingBSFConfig)
+register_sae_training_class(
+    "batchtopk_bsf", BatchTopKTrainingBSF, BatchTopKTrainingBSFConfig
+)
+register_sae_class("jumprelu_bsf", JumpReLUBSF, JumpReLUBSFConfig)
+register_sae_training_class(
+    "jumprelu_bsf", JumpReLUTrainingBSF, JumpReLUTrainingBSFConfig
 )
