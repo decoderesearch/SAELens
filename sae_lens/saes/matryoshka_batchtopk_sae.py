@@ -94,7 +94,7 @@ class MatryoshkaBatchTopKTrainingSAE(BatchTopKTrainingSAE):
             widths = widths[:-1]
         decoded = self.b_dec
         for width in widths:
-            inner_feature_acts = feature_acts[:, prev_width:width]
+            inner_feature_acts = feature_acts[..., prev_width:width]
             if inner_feature_acts.is_sparse:
                 decoded = (
                     _sparse_matmul_nd(inner_feature_acts, self.W_dec[prev_width:width])
@@ -183,7 +183,7 @@ class MatryoshkaBatchTopKTrainingSAE(BatchTopKTrainingSAE):
                 # Reduce the scale of the loss if there are a small number of dead latents
                 scale = min(partial_num_dead / k_aux, 1.0)
                 partial_k_aux = min(k_aux, partial_num_dead)
-                partial_hidden_pre = hidden_pre[:, prev_width:width]
+                partial_hidden_pre = hidden_pre[..., prev_width:width]
                 residual = (sae_in - partial_sae_out).detach()
                 auxk_acts = calculate_topk_aux_acts(
                     k_aux=partial_k_aux,
