@@ -105,6 +105,12 @@ class HookedSAETransformer(HookedTransformer):
             logger.warning(f"No hook found for output {output_hook}. Skipping.")
             return
 
+        # Fully detach whatever is attached under this hook name before replacing it.
+        # A transcoder sits at its output hook, so overwriting only its
+        # _acts_to_saes entry would leave it spliced into the model.
+        if input_hook in self._acts_to_saes:
+            self._reset_sae(input_hook)
+
         # Always use wrapper - it handles both SAEs and transcoders uniformly
         # If use_error_term not specified, respect SAE's existing setting
         effective_use_error_term = (
@@ -126,11 +132,6 @@ class HookedSAETransformer(HookedTransformer):
                     is_permanent=True,
                 )
             self._transcoder_output_hooks[input_hook] = output_hook
-
-        # Attaching an SAE renames its hook points to their paths in this model. An
-        # SAE already attached here is being replaced, so give it its own names back.
-        if input_hook in self._acts_to_saes:
-            self._acts_to_saes[input_hook].sae.setup()
 
         # Store wrapper in _acts_to_saes and at output hook
         self._acts_to_saes[input_hook] = wrapper
