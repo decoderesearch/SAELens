@@ -193,6 +193,13 @@ def test_JumpReLUTrainingBSF_sets_thresholds_from_the_first_batch_without_outlie
     assert sae.block_norm_std.item() == pytest.approx(1.01 * block_norms_std.item())
 
 
+def test_JumpReLUTrainingBSF_initializes_decoder_rows_to_unit_norm_by_default():
+    sae = JumpReLUTrainingBSF(
+        JumpReLUTrainingBSFConfig(d_in=16, d_sae=32, block_size=4)
+    )
+    torch.testing.assert_close(sae.W_dec.norm(dim=-1), torch.ones(32))
+
+
 def test_JumpReLUTrainingBSF_keeps_threshold_in_float32():
     sae = JumpReLUTrainingBSF(build_jumprelu_bsf_training_cfg(dtype="bfloat16"))
     assert sae.threshold.dtype == torch.float32

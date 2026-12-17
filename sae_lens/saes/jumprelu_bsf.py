@@ -129,13 +129,15 @@ class JumpReLUTrainingBSFConfig(TrainingBSFConfig):
         block_size (int): Number of latents per block. Latent i is in block
             i // block_size, so d_sae must be a multiple of block_size.
         decoder_init_norm (float | None): Norm to initialize each decoder row to.
-            Use None to disable. Inherited from TrainingSAEConfig.
+            Use None to disable. Defaults to 1.0 here rather than the 0.1 of other
+            SAEs: starting at 0.1, most blocks die in the first few thousand steps.
         d_in (int): Input dimension (dimensionality of the activations being encoded).
             Inherited from SAEConfig.
         d_sae (int): Total number of latents, a multiple of block_size.
             Inherited from SAEConfig.
     """
 
+    decoder_init_norm: float | None = 1.0
     jumprelu_init_l0: float = 32.0
     jumprelu_bandwidth: float = 1.0
     l0_coefficient: float = 1.0
