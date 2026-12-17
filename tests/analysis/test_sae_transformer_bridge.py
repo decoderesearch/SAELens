@@ -828,6 +828,55 @@ def test_add_transcoder_replacing_sae_detaches_it_from_input_hook(
     assert_close(bridge_model(PROMPT), bridge_original_logits, atol=1e-4)
 
 
+def _alias_and_resolved_names(
+    bridge_model: SAETransformerBridge, alias_first: bool
+) -> tuple[str, str]:
+    alias = "blocks.0.hook_mlp_out"
+    resolved = bridge_model._resolve_hook_name(alias)
+    assert resolved != alias
+    return (alias, resolved) if alias_first else (resolved, alias)
+
+
+@pytest.mark.parametrize("alias_first", [True, False])
+def test_add_sae_replaces_sae_attached_under_other_name_for_same_hook(
+    bridge_model: SAETransformerBridge, alias_first: bool
+) -> None:
+    first_name, second_name = _alias_and_resolved_names(bridge_model, alias_first)
+    first = make_sae(bridge_model.cfg.d_model, first_name)
+    second = make_sae(bridge_model.cfg.d_model, second_name)
+    bridge_model.add_sae(second)
+    expected = bridge_model(PROMPT)
+    bridge_model.reset_saes()
+
+    bridge_model.add_sae(first)
+    bridge_model.add_sae(second)
+    attached = list(bridge_model._acts_to_saes)
+    logits = bridge_model(PROMPT)
+    bridge_model.reset_saes()
+
+    assert attached == [second_name]
+    assert_close(logits, expected)
+
+
+@pytest.mark.parametrize("alias_first", [True, False])
+def test_run_with_saes_restores_sae_attached_under_other_name_for_same_hook(
+    bridge_model: SAETransformerBridge, alias_first: bool
+) -> None:
+    first_name, second_name = _alias_and_resolved_names(bridge_model, alias_first)
+    first = make_sae(bridge_model.cfg.d_model, first_name)
+    second = make_sae(bridge_model.cfg.d_model, second_name)
+    bridge_model.add_sae(first)
+    expected = bridge_model(PROMPT)
+
+    bridge_model.run_with_saes(PROMPT, saes=[second])
+    attached = list(bridge_model._acts_to_saes)
+    logits = bridge_model(PROMPT)
+    bridge_model.reset_saes()
+
+    assert attached == [first_name]
+    assert_close(logits, expected)
+
+
 def test_transcoder_run_with_cache(
     bridge_model: SAETransformerBridge,
     transcoder: Transcoder,
