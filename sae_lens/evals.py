@@ -42,9 +42,6 @@ def _disable_error_term(sae: SAE[Any]):
     so evaluation measures the SAE's true reconstruction without emitting
     spurious deprecation warnings.
     """
-    if not hasattr(sae, "_use_error_term"):
-        yield
-        return
     prev = sae._use_error_term
     sae._use_error_term = False
     try:
