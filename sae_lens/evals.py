@@ -7,6 +7,7 @@ import subprocess
 import sys
 from collections import defaultdict
 from collections.abc import Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import partial
 from importlib.metadata import PackageNotFoundError, version
@@ -31,6 +32,22 @@ from sae_lens.util import (
     get_special_token_ids,
     safe_to,
 )
+
+
+@contextmanager
+def _disable_error_term(sae: SAE[Any]):
+    """Temporarily disable the SAE's built-in error term during evaluation.
+
+    Directly mutates ``_use_error_term`` (rather than the deprecated property)
+    so evaluation measures the SAE's true reconstruction without emitting
+    spurious deprecation warnings.
+    """
+    prev = sae._use_error_term
+    sae._use_error_term = False
+    try:
+        yield
+    finally:
+        sae._use_error_term = prev
 
 
 def get_library_version() -> str:
@@ -535,7 +552,8 @@ def get_sparsity_and_variance_metrics(
         # TemporalSAE adds codes predicted from context that decode() can't see
         sae_input = original_act_scaled.to(sae.device)
         sae_feature_activations = sae.encode(sae_input)
-        sae_out_scaled = sae(sae_input).to(original_act_scaled.device)
+        with _disable_error_term(sae):
+            sae_out_scaled = sae(sae_input).to(original_act_scaled.device)
         if sae_feature_activations.is_sparse:
             sae_feature_activations = sae_feature_activations.to_dense()
         del cache
@@ -730,7 +748,8 @@ def get_recons_loss(
 
         # forward() rather than decode(encode()) so architectures that add terms
         # in forward() (e.g. TemporalSAE's predicted codes) are reconstructed fully
-        new_activations = sae(scaled_activations).to(activations.dtype)
+        with _disable_error_term(sae):
+            new_activations = sae(scaled_activations).to(activations.dtype)
 
         # Unscale if activations were scaled prior to going into the SAE
         new_activations = activation_scaler.unscale(new_activations)
