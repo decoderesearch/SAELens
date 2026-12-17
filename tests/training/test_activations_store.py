@@ -984,6 +984,25 @@ def test_reset_or_shuffle_input_dataset_discards_buffered_activations(
     assert pretokenized_store._dataloader is not old_loader
 
 
+def test_reset_input_dataset_preserves_cached_activations_dataloader(
+    pretokenized_store: ActivationsStore,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(
+        pretokenized_store,
+        "get_activations",
+        lambda tokens: tokens.float().unsqueeze(-1),
+    )
+    pretokenized_store.next_batch()
+    old_loader = pretokenized_store._dataloader
+    assert old_loader is not None
+    pretokenized_store.cached_activation_dataset = Dataset.from_dict({"x": [0]})
+
+    pretokenized_store.reset_input_dataset()
+
+    assert pretokenized_store._dataloader is old_loader
+
+
 def test_activations_store_llm_batch_contains_token_ids(ts_model: HookedTransformer):
     """Test that the LLM batch contains both activations and token IDs."""
     cfg = build_runner_cfg(context_size=3, store_batch_size_prompts=5)
