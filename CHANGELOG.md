@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## v6.57.2 (2026-12-17)
+
+### Chore
+
+* chore: Add Claude Code review workflow for pull requests (#850) ([`d5bd859`](https://github.com/decoderesearch/SAELens/commit/d5bd85999c5876e7e68812b1258ef5085e6fd34f))
+
+### Fix
+
+* fix: keep SAE dtype and device in sync after half(), cuda() and other Module casts (#848) ([`fa8e83d`](https://github.com/decoderesearch/SAELens/commit/fa8e83da60aaa8177fc26e7f557dad42567b8675))
+
+* fix: accept alias names for SAE hook points on SAETransformerBridge (#845) ([`c407b2e`](https://github.com/decoderesearch/SAELens/commit/c407b2ed492244d4aeb942d096189db703761472))
+
+* fix: fully detach the old SAE or transcoder when add_sae replaces it (#849) ([`47d01c4`](https://github.com/decoderesearch/SAELens/commit/47d01c47645aecd30fd51b846fc96937fb06a3f6))
+
+* fix: avoid NaN in constant_norm_rescale for zero-norm inputs (#847) ([`227507c`](https://github.com/decoderesearch/SAELens/commit/227507c8ea97a8950fd8986491e5f9209233335e))
+
+* fix(saes): slice feature axis with ellipsis in MatryoshkaBatchTopKTrainingSAE (#846) ([`c5e7288`](https://github.com/decoderesearch/SAELens/commit/c5e72888586b9e58d6796f6c9f0e874bd971fcd5))
+
 ## v6.57.1 (2026-12-12)
 
 ### Fix
