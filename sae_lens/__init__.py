@@ -43,8 +43,12 @@ from sae_lens.saes import (
     TemporalSAEConfig,
     TopKSAE,
     TopKSAEConfig,
+    TopKSkipTranscoder,
+    TopKSkipTranscoderConfig,
     TopKTrainingSAE,
     TopKTrainingSAEConfig,
+    TopKTranscoder,
+    TopKTranscoderConfig,
     TrainingSAE,
     TrainingSAEConfig,
     Transcoder,
@@ -129,6 +133,10 @@ __all__ = [
     "JumpReLUTranscoderConfig",
     "JumpReLUSkipTranscoder",
     "JumpReLUSkipTranscoderConfig",
+    "TopKTranscoder",
+    "TopKTranscoderConfig",
+    "TopKSkipTranscoder",
+    "TopKSkipTranscoderConfig",
     "MatryoshkaBatchTopKTrainingSAE",
     "MatryoshkaBatchTopKTrainingSAEConfig",
     "TemporalSAE",
@@ -184,6 +192,8 @@ register_sae_training_class(
 )
 register_sae_class("transcoder", Transcoder, TranscoderConfig)
 register_sae_class("skip_transcoder", SkipTranscoder, SkipTranscoderConfig)
+register_sae_class("topk_transcoder", TopKTranscoder, TopKTranscoderConfig)
+register_sae_class("topk_skip_transcoder", TopKSkipTranscoder, TopKSkipTranscoderConfig)
 register_sae_class("jumprelu_transcoder", JumpReLUTranscoder, JumpReLUTranscoderConfig)
 register_sae_class(
     "jumprelu_skip_transcoder", JumpReLUSkipTranscoder, JumpReLUSkipTranscoderConfig

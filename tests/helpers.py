@@ -40,6 +40,8 @@ from sae_lens.saes.transcoder import (
     JumpReLUSkipTranscoderConfig,
     JumpReLUTranscoderConfig,
     SkipTranscoderConfig,
+    TopKSkipTranscoderConfig,
+    TopKTranscoderConfig,
     TranscoderConfig,
 )
 from sae_lens.transformer_lens_compat import HookedRootModule
@@ -908,6 +910,10 @@ SAE_CONFIG_BUILDERS = {
     "jumprelu_transcoder": partial(build_transcoder_cfg, JumpReLUTranscoderConfig),
     "jumprelu_skip_transcoder": partial(
         build_transcoder_cfg, JumpReLUSkipTranscoderConfig
+    ),
+    "topk_transcoder": partial(build_transcoder_cfg, TopKTranscoderConfig, k=8),
+    "topk_skip_transcoder": partial(
+        build_transcoder_cfg, TopKSkipTranscoderConfig, k=8
     ),
 }
 
