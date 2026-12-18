@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 import torch
 from torch import nn
@@ -10,6 +10,7 @@ from sae_lens.saes.sae import (
     SAEConfig,
     SAEMetadata,
 )
+from sae_lens.saes.topk_sae import TopK
 from sae_lens.util import filter_valid_dataclass_fields
 
 # pyright: reportIncompatibleVariableOverride=false
@@ -426,4 +427,142 @@ class JumpReLUSkipTranscoder(JumpReLUTranscoder, SkipTranscoder):
     @classmethod
     def from_dict(cls, config_dict: dict[str, Any]) -> "JumpReLUSkipTranscoder":
         cfg = JumpReLUSkipTranscoderConfig.from_dict(config_dict)
+        return cls(cfg)
+
+
+# TopK Transcoder Classes
+@dataclass
+class TopKTranscoderConfig(TranscoderConfig):
+    """
+    Configuration for a TopK transcoder.
+
+    Args:
+        k: Number of features kept active per token. Only the k features with the
+            highest pre-activations are non-zero (after a ReLU).
+        rescale_acts_by_decoder_norm: Rank features by pre-activation times decoder
+            norm instead of pre-activation alone, as in ``TopKSAE``. Use this for
+            transcoders trained with a decoder-norm-weighted TopK. As in ``TopKSAE``,
+            the returned activations are then scaled by the decoder norm, and the
+            decoder is used with unit-norm rows.
+    """
+
+    k: int = 100
+    rescale_acts_by_decoder_norm: bool = False
+
+    @override
+    @classmethod
+    def architecture(cls) -> str:
+        """Return the architecture name for this config."""
+        return "topk_transcoder"
+
+    @classmethod
+    def from_dict(cls, config_dict: dict[str, Any]) -> "TopKTranscoderConfig":
+        """Create a TopKTranscoderConfig from a dictionary."""
+        filtered_config_dict = filter_valid_dataclass_fields(config_dict, cls)
+        res = cls(**filtered_config_dict)
+        if "metadata" in config_dict:
+            res.metadata = SAEMetadata(**config_dict["metadata"])
+        return res
+
+    def to_dict(self) -> dict[str, Any]:
+        res = super().to_dict()
+        res.update(
+            {
+                "k": self.k,
+                "rescale_acts_by_decoder_norm": self.rescale_acts_by_decoder_norm,
+            }
+        )
+        return res
+
+
+class TopKTranscoder(Transcoder):
+    """
+    A transcoder with a TopK activation function: only the k features with the
+    highest pre-activations are kept, after a ReLU.
+    """
+
+    cfg: TopKTranscoderConfig  # type: ignore[assignment]
+
+    def __init__(self, cfg: TopKTranscoderConfig):
+        super().__init__(cfg)
+        self.cfg = cfg
+
+    @override
+    def get_activation_fn(self) -> Callable[[torch.Tensor], torch.Tensor]:
+        return TopK(self.cfg.k)
+
+    @override
+    def encode(self, x: torch.Tensor) -> torch.Tensor:
+        sae_in = self.process_sae_in(x)
+        hidden_pre = self.hook_sae_acts_pre(sae_in @ self.W_enc + self.b_enc)
+        if self.cfg.rescale_acts_by_decoder_norm:
+            hidden_pre = hidden_pre * self.W_dec.norm(dim=-1)
+        return self.hook_sae_acts_post(self.activation_fn(hidden_pre))
+
+    @override
+    def decode(self, feature_acts: torch.Tensor) -> torch.Tensor:
+        W_dec = self.W_dec
+        if self.cfg.rescale_acts_by_decoder_norm:
+            norms = W_dec.norm(dim=-1, keepdim=True)
+            W_dec = W_dec / torch.where(norms == 0, torch.ones_like(norms), norms)
+        return self.hook_sae_recons(feature_acts @ W_dec + self.b_dec)
+
+    @override
+    @torch.no_grad()
+    def fold_W_dec_norm(self) -> None:
+        """
+        Fold the decoder norms into the encoder.
+
+        Only exact when ``rescale_acts_by_decoder_norm`` is set: otherwise the folding
+        would change which features the TopK selects. After folding, the decoder rows
+        have unit norm, so the flag is no longer needed and is turned off.
+        """
+        if not self.cfg.rescale_acts_by_decoder_norm:
+            raise NotImplementedError(
+                "Folding W_dec_norm is not safe for TopK transcoders when "
+                "rescale_acts_by_decoder_norm is False, as this may change the topk activations"
+            )
+        self.fold_and_get_W_dec_norm()
+        self.cfg.rescale_acts_by_decoder_norm = False
+
+    @classmethod
+    def from_dict(cls, config_dict: dict[str, Any]) -> "TopKTranscoder":
+        cfg = TopKTranscoderConfig.from_dict(config_dict)
+        return cls(cfg)
+
+
+@dataclass
+class TopKSkipTranscoderConfig(TopKTranscoderConfig):
+    """Configuration for a TopK transcoder with a skip connection."""
+
+    @override
+    @classmethod
+    def architecture(cls) -> str:
+        """Return the architecture name for this config."""
+        return "topk_skip_transcoder"
+
+    @classmethod
+    def from_dict(cls, config_dict: dict[str, Any]) -> "TopKSkipTranscoderConfig":
+        """Create a TopKSkipTranscoderConfig from a dictionary."""
+        filtered_config_dict = filter_valid_dataclass_fields(config_dict, cls)
+        res = cls(**filtered_config_dict)
+        if "metadata" in config_dict:
+            res.metadata = SAEMetadata(**config_dict["metadata"])
+        return res
+
+
+class TopKSkipTranscoder(TopKTranscoder, SkipTranscoder):
+    """
+    A TopK transcoder with a linear skip connection
+    (https://arxiv.org/abs/2501.18823).
+    """
+
+    cfg: TopKSkipTranscoderConfig  # type: ignore[assignment]
+
+    def __init__(self, cfg: TopKSkipTranscoderConfig):
+        super().__init__(cfg)
+
+    @classmethod
+    def from_dict(cls, config_dict: dict[str, Any]) -> "TopKSkipTranscoder":
+        cfg = TopKSkipTranscoderConfig.from_dict(config_dict)
         return cls(cfg)

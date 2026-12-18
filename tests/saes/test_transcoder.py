@@ -11,6 +11,10 @@ from sae_lens.saes.transcoder import (
     JumpReLUTranscoderConfig,
     SkipTranscoder,
     SkipTranscoderConfig,
+    TopKSkipTranscoder,
+    TopKSkipTranscoderConfig,
+    TopKTranscoder,
+    TopKTranscoderConfig,
     Transcoder,
     TranscoderConfig,
 )
@@ -80,6 +84,26 @@ def build_jumprelu_skip_transcoder_cfg(**kwargs: Any) -> JumpReLUSkipTranscoderC
     default_dict.pop("architecture", None)
     default_dict.pop("metadata", None)
     return JumpReLUSkipTranscoderConfig(**default_dict)
+
+
+def build_topk_transcoder_cfg(**kwargs: Any) -> TopKTranscoderConfig:
+    """Helper to create a TopKTranscoderConfig with defaults."""
+    k = kwargs.pop("k", 8)
+    rescale = kwargs.pop("rescale_acts_by_decoder_norm", False)
+    default_dict = build_transcoder_cfg(**kwargs).to_dict()
+    default_dict.pop("architecture", None)
+    default_dict.pop("metadata", None)
+    return TopKTranscoderConfig(
+        **default_dict, k=k, rescale_acts_by_decoder_norm=rescale
+    )
+
+
+def build_topk_skip_transcoder_cfg(**kwargs: Any) -> TopKSkipTranscoderConfig:
+    """Helper to create a TopKSkipTranscoderConfig with defaults."""
+    default_dict = build_topk_transcoder_cfg(**kwargs).to_dict()
+    default_dict.pop("architecture", None)
+    default_dict.pop("metadata", None)
+    return TopKSkipTranscoderConfig(**default_dict)
 
 
 class TestTranscoderConfig:
@@ -719,6 +743,8 @@ class TestTranscoderIntegration:
         (build_skip_transcoder_cfg, SkipTranscoder),
         (build_jumprelu_transcoder_cfg, JumpReLUTranscoder),
         (build_jumprelu_skip_transcoder_cfg, JumpReLUSkipTranscoder),
+        (build_topk_transcoder_cfg, TopKTranscoder),
+        (build_topk_skip_transcoder_cfg, TopKSkipTranscoder),
     ],
 )
 def test_transcoder_forward_pass_calls_hooks(
@@ -733,3 +759,148 @@ def test_transcoder_forward_pass_calls_hooks(
     )
     assert_close(cache["hook_sae_acts_post"], sae.encode(x))
     assert "hook_sae_recons" in cache
+
+
+class TestTopKTranscoder:
+    def test_architecture(self):
+        assert build_topk_transcoder_cfg().architecture() == "topk_transcoder"
+        assert build_topk_skip_transcoder_cfg().architecture() == "topk_skip_transcoder"
+
+    def test_config_round_trip(self):
+        cfg = build_topk_transcoder_cfg(k=5, rescale_acts_by_decoder_norm=True)
+        cfg_dict = cfg.to_dict()
+        assert cfg_dict["k"] == 5
+        assert cfg_dict["rescale_acts_by_decoder_norm"] is True
+        cfg2 = TopKTranscoderConfig.from_dict(cfg_dict)
+        assert cfg2.k == 5
+        assert cfg2.rescale_acts_by_decoder_norm is True
+        assert cfg2.d_out == cfg.d_out
+
+    @pytest.mark.parametrize(
+        "sae_class, cfg_class, architecture",
+        [
+            (TopKTranscoder, TopKTranscoderConfig, "topk_transcoder"),
+            (TopKSkipTranscoder, TopKSkipTranscoderConfig, "topk_skip_transcoder"),
+        ],
+    )
+    def test_from_dict(self, sae_class: type, cfg_class: type, architecture: str):
+        cfg_dict = {
+            "architecture": architecture,
+            "d_in": 64,
+            "d_sae": 128,
+            "d_out": 96,
+            "k": 5,
+            "rescale_acts_by_decoder_norm": True,
+            "dtype": "float32",
+            "device": "cpu",
+            "apply_b_dec_to_input": False,
+            "metadata": {"hook_name": "blocks.0.ln2.hook_normalized"},
+        }
+        cfg = cfg_class.from_dict(cfg_dict)
+        assert isinstance(cfg, cfg_class)
+        assert cfg.k == 5
+        assert cfg.rescale_acts_by_decoder_norm is True
+        assert cfg.metadata.hook_name == "blocks.0.ln2.hook_normalized"
+        transcoder = sae_class.from_dict(cfg_dict)
+        assert isinstance(transcoder, sae_class)
+        assert transcoder.cfg.k == 5
+        assert transcoder.cfg.d_out == 96
+
+    @pytest.mark.parametrize(
+        "build_cfg, sae_class",
+        [
+            (build_topk_transcoder_cfg, TopKTranscoder),
+            (build_topk_skip_transcoder_cfg, TopKSkipTranscoder),
+        ],
+    )
+    def test_encode_keeps_top_k(
+        self, build_cfg: Callable[..., TopKTranscoderConfig], sae_class: type
+    ):
+        transcoder = sae_class(build_cfg(k=4))
+        random_params(transcoder)
+        transcoder.b_enc.data -= 0.5
+        x = torch.randn(10, transcoder.cfg.d_in)
+        acts = transcoder.encode(x)
+        hidden_pre = x @ transcoder.W_enc + transcoder.b_enc
+        assert ((acts > 0).sum(dim=-1) <= 4).all()
+        expected = torch.zeros_like(hidden_pre)
+        vals, idx = hidden_pre.topk(4, dim=-1)
+        expected.scatter_(-1, idx, vals.relu())
+        assert_close(acts, expected)
+
+    def test_skip_adds_linear_path(self):
+        transcoder = TopKSkipTranscoder(build_topk_skip_transcoder_cfg(k=4))
+        random_params(transcoder)
+        x = torch.randn(10, transcoder.cfg.d_in)
+        acts = transcoder.encode(x)
+        expected = acts @ transcoder.W_dec + transcoder.b_dec + x @ transcoder.W_skip.T
+        assert_close(transcoder(x), expected, atol=1e-5)
+
+    @pytest.mark.parametrize(
+        "build_cfg, sae_class",
+        [
+            (build_topk_transcoder_cfg, TopKTranscoder),
+            (build_topk_skip_transcoder_cfg, TopKSkipTranscoder),
+        ],
+    )
+    def test_rescale_acts_by_decoder_norm_ranks_by_norm(
+        self, build_cfg: Callable[..., TopKTranscoderConfig], sae_class: type
+    ):
+        transcoder = sae_class(build_cfg(k=4, rescale_acts_by_decoder_norm=True))
+        random_params(transcoder)
+        transcoder.W_dec.data *= torch.rand(transcoder.cfg.d_sae, 1) * 3
+        x = torch.randn(10, transcoder.cfg.d_in)
+        norms = transcoder.W_dec.norm(dim=-1)
+        hidden_pre = (x @ transcoder.W_enc + transcoder.b_enc) * norms
+        expected_acts = torch.zeros_like(hidden_pre)
+        vals, idx = hidden_pre.topk(4, dim=-1)
+        expected_acts.scatter_(-1, idx, vals.relu())
+        acts = transcoder.encode(x)
+        assert_close(acts, expected_acts, atol=1e-5)
+        expected_out = (
+            expected_acts @ (transcoder.W_dec / norms[:, None]) + transcoder.b_dec
+        )
+        if isinstance(transcoder, TopKSkipTranscoder):
+            expected_out = expected_out + x @ transcoder.W_skip.T
+        assert_close(transcoder(x), expected_out, atol=1e-5)
+
+    @pytest.mark.parametrize(
+        "build_cfg, sae_class",
+        [
+            (build_topk_transcoder_cfg, TopKTranscoder),
+            (build_topk_skip_transcoder_cfg, TopKSkipTranscoder),
+        ],
+    )
+    def test_fold_W_dec_norm_preserves_output(
+        self, build_cfg: Callable[..., TopKTranscoderConfig], sae_class: type
+    ):
+        transcoder = sae_class(build_cfg(k=4, rescale_acts_by_decoder_norm=True))
+        random_params(transcoder)
+        transcoder.W_dec.data *= torch.rand(transcoder.cfg.d_sae, 1) * 3
+        x = torch.randn(10, transcoder.cfg.d_in)
+        out_before, acts_before = transcoder.forward_with_activations(x)
+        transcoder.fold_W_dec_norm()
+        assert transcoder.cfg.rescale_acts_by_decoder_norm is False
+        assert_close(
+            transcoder.W_dec.norm(dim=-1), torch.ones(transcoder.cfg.d_sae), atol=1e-5
+        )
+        out_after, acts_after = transcoder.forward_with_activations(x)
+        assert_close(acts_after, acts_before, atol=1e-5)
+        assert_close(out_after, out_before, atol=1e-5)
+
+    def test_fold_W_dec_norm_requires_rescale(self):
+        transcoder = TopKTranscoder(build_topk_transcoder_cfg(k=4))
+        with pytest.raises(NotImplementedError):
+            transcoder.fold_W_dec_norm()
+
+    def test_save_and_load(self, tmp_path: Any):
+        cfg = build_topk_skip_transcoder_cfg(k=4, rescale_acts_by_decoder_norm=True)
+        transcoder = TopKSkipTranscoder(cfg)
+        random_params(transcoder)
+        transcoder.save_model(tmp_path)
+        loaded = TopKSkipTranscoder.load_from_disk(tmp_path)
+        assert isinstance(loaded, TopKSkipTranscoder)
+        assert loaded.cfg.k == 4
+        assert loaded.cfg.rescale_acts_by_decoder_norm is True
+        x = torch.randn(5, cfg.d_in)
+        assert_close(loaded(x), transcoder(x))
