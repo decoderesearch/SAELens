@@ -623,7 +623,8 @@ def get_gemma_3_config_from_hf(
     elif "mlp_out" in folder_name:
         hook_name = f"blocks.{layer}.hook_mlp_out"
     elif "transcoder" in folder_name or "clt" in folder_name:
-        hook_name = f"blocks.{layer}.hook_mlp_in"
+        # not hook_mlp_in: that is the input to ln2, but these read ln2's output
+        hook_name = f"blocks.{layer}.mlp.hook_in"
         hook_name_out = f"blocks.{layer}.hook_mlp_out"
     else:
         raise ValueError("Hook name not found in folder_name.")
