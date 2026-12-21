@@ -103,6 +103,36 @@ def test_MatchingPursuitTrainingSAE_handles_3d_inputs():
     assert_close(feats_3d.view(320, 10), feats_2d)
 
 
+@pytest.mark.parametrize(
+    "sae",
+    [
+        MatchingPursuitSAE(
+            build_matching_pursuit_sae_cfg(d_in=10, d_sae=20, residual_threshold=1e-8)
+        ),
+        MatchingPursuitTrainingSAE(
+            build_matching_pursuit_sae_training_cfg(
+                d_in=10, d_sae=20, residual_threshold=1e-8
+            )
+        ),
+    ],
+    ids=["inference", "training"],
+)
+def test_MatchingPursuitSAE_handles_unbatched_1d_inputs(
+    sae: MatchingPursuitSAE | MatchingPursuitTrainingSAE,
+):
+    random_params(sae)
+
+    sae_in_2d = torch.randn(32, 10)
+    feats_2d = sae.encode(sae_in_2d)
+
+    for row_in, row_feats in zip(sae_in_2d, feats_2d):
+        feats_1d = sae.encode(row_in)
+        assert feats_1d.shape == (20,)
+        assert_close(feats_1d, row_feats)
+        assert_close(sae.decode(feats_1d), sae.decode(row_feats))
+        assert_close(sae(row_in), sae.decode(row_feats))
+
+
 def test_MatchingPursuitTrainingSAEConfig_raises_warning_if_decoder_init_norm_is_not_1_0():
     with pytest.warns(UserWarning):
         cfg = MatchingPursuitTrainingSAEConfig(
