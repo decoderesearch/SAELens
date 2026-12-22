@@ -24,6 +24,7 @@ from safetensors.torch import save_file
 from sparsify import SparseCoder, SparseCoderConfig
 
 from sae_lens import JumpReLUSAE, StandardSAE, StandardSAEConfig
+from sae_lens.analysis.sae_transformer_bridge import SAETransformerBridge
 from sae_lens.loading.pretrained_sae_loaders import (
     _get_with_rate_limit_retry,
     _infer_gemma_3_raw_cfg_dict,
@@ -211,7 +212,7 @@ def test_load_sae_config_from_huggingface_gemma_2():
             "transcoder_all/layer_10_width_262k_l0_small_affine",
             "jumprelu_skip_transcoder",
             {
-                "hook_name": "blocks.10.hook_mlp_in",
+                "hook_name": "blocks.10.mlp.hook_in",
                 "hook_name_out": "blocks.10.hook_mlp_out",
                 "hf_hook_name": "model.layers.10.pre_feedforward_layernorm.output",
                 "hf_hook_name_out": "model.layers.10.post_feedforward_layernorm.output",
@@ -266,6 +267,58 @@ def test_get_gemma_3_config_from_hf(
     if d_out is not None:
         expected_cfg_dict["d_out"] = d_out
     assert cfg_dict == expected_cfg_dict
+
+
+@pytest.mark.parametrize(
+    "folder_name",
+    [
+        "resid_post_all/layer_1_width_16k_l0_small",
+        "attn_out_all/layer_1_width_16k_l0_small",
+        "mlp_out_all/layer_1_width_16k_l0_small",
+        "transcoder_all/layer_1_width_16k_l0_small",
+    ],
+)
+def test_get_gemma_3_config_from_hf_hook_names_match_hf_hook_names(
+    folder_name: str, monkeypatch: pytest.MonkeyPatch
+):
+    def mock_hf_hub_download(*args: Any, **kwargs: Any) -> str:  # noqa: ARG001
+        raise EntryNotFoundError("config.json not found")
+
+    monkeypatch.setattr(
+        "sae_lens.loading.pretrained_sae_loaders.hf_hub_download", mock_hf_hub_download
+    )
+    monkeypatch.setattr(
+        "sae_lens.loading.pretrained_sae_loaders.get_safetensors_tensor_shapes",
+        lambda *_: {"w_enc": [8, 16], "w_dec": [16, 8]},
+    )
+    cfg_dict = get_gemma_3_config_from_hf(
+        "google/gemma-scope-2-1b-pt", folder_name, "cpu"
+    )
+    hook_names = {cfg_dict["hf_hook_name"]: cfg_dict["hook_name"]}
+    if "hook_name_out" in cfg_dict:
+        hook_names[cfg_dict["hf_hook_name_out"]] = cfg_dict["hook_name_out"]
+
+    model = SAETransformerBridge.boot_transformers(
+        "hf-internal-testing/tiny-random-Gemma3ForCausalLM", device="cpu"
+    )
+    hf_model = model.original_model
+    tokens = torch.randint(0, 1000, (1, 10))
+    _, cache = model.run_with_cache(tokens)
+
+    for hf_hook_name, hook_name in hook_names.items():
+        module_name, location = hf_hook_name.rsplit(".", 1)
+        captured: list[Any] = []
+        handle = hf_model.get_submodule(module_name).register_forward_hook(
+            lambda _module, args, output, location=location, captured=captured: (
+                captured.append(args if location == "input" else output)
+            )
+        )
+        hf_model(tokens)
+        handle.remove()
+        hf_act = captured[0][0] if isinstance(captured[0], tuple) else captured[0]
+        act = cache[model._resolve_hook_name(hook_name)]
+        # hook_z may be split into heads
+        assert_close(act.reshape_as(hf_act), hf_act)
 
 
 @pytest.mark.parametrize(
