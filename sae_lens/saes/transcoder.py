@@ -10,7 +10,7 @@ from sae_lens.saes.sae import (
     SAEConfig,
     SAEMetadata,
 )
-from sae_lens.saes.topk_sae import TopK
+from sae_lens.saes.topk_sae import TopK, act_times_W_dec
 from sae_lens.util import filter_valid_dataclass_fields
 
 # pyright: reportIncompatibleVariableOverride=false
@@ -464,16 +464,6 @@ class TopKTranscoderConfig(TranscoderConfig):
             res.metadata = SAEMetadata(**config_dict["metadata"])
         return res
 
-    def to_dict(self) -> dict[str, Any]:
-        res = super().to_dict()
-        res.update(
-            {
-                "k": self.k,
-                "rescale_acts_by_decoder_norm": self.rescale_acts_by_decoder_norm,
-            }
-        )
-        return res
-
 
 class TopKTranscoder(Transcoder):
     """
@@ -501,11 +491,10 @@ class TopKTranscoder(Transcoder):
 
     @override
     def decode(self, feature_acts: torch.Tensor) -> torch.Tensor:
-        W_dec = self.W_dec
-        if self.cfg.rescale_acts_by_decoder_norm:
-            norms = W_dec.norm(dim=-1, keepdim=True)
-            W_dec = W_dec / torch.where(norms == 0, torch.ones_like(norms), norms)
-        return self.hook_sae_recons(feature_acts @ W_dec + self.b_dec)
+        sae_out = act_times_W_dec(
+            feature_acts, self.W_dec, self.cfg.rescale_acts_by_decoder_norm
+        )
+        return self.hook_sae_recons(sae_out + self.b_dec)
 
     @override
     @torch.no_grad()

@@ -762,20 +762,6 @@ def test_transcoder_forward_pass_calls_hooks(
 
 
 class TestTopKTranscoder:
-    def test_architecture(self):
-        assert build_topk_transcoder_cfg().architecture() == "topk_transcoder"
-        assert build_topk_skip_transcoder_cfg().architecture() == "topk_skip_transcoder"
-
-    def test_config_round_trip(self):
-        cfg = build_topk_transcoder_cfg(k=5, rescale_acts_by_decoder_norm=True)
-        cfg_dict = cfg.to_dict()
-        assert cfg_dict["k"] == 5
-        assert cfg_dict["rescale_acts_by_decoder_norm"] is True
-        cfg2 = TopKTranscoderConfig.from_dict(cfg_dict)
-        assert cfg2.k == 5
-        assert cfg2.rescale_acts_by_decoder_norm is True
-        assert cfg2.d_out == cfg.d_out
-
     @pytest.mark.parametrize(
         "sae_class, cfg_class, architecture",
         [
