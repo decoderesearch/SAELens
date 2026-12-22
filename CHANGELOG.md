@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v6.57.3 (2026-12-22)
+
+### Fix
+
+* fix(saes): apply reshape_fn_out in MatryoshkaBatchTopKTrainingSAE for hook_z (#856) ([`179d779`](https://github.com/decoderesearch/SAELens/commit/179d779015c16595f5a3967391fca8d567fc6fe2))
+
 ## v6.57.2 (2026-12-17)
 
 ### Chore
