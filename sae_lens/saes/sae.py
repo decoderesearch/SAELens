@@ -635,6 +635,10 @@ class SAE(HookedRootModule, Generic[T_SAE_CONFIG], ABC):
         sae = sae_cls(sae_cfg)
         sae.cfg.device = device
         sae.process_state_dict_for_loading(state_dict)
+        # assign=True keeps the loader's tensors as they are, and some loaders return
+        # transposed views, which can't be saved and are slow to read row by row
+        for name, tensor in state_dict.items():
+            state_dict[name] = tensor.contiguous()
         sae.load_state_dict(state_dict, assign=True)
         # the loaders should already handle the dtype / device conversion
         # but this is a fallback to guarantee the SAE is on the correct device and dtype
@@ -767,6 +771,10 @@ class SAE(HookedRootModule, Generic[T_SAE_CONFIG], ABC):
         sae = sae_cls(sae_cfg)
         sae.cfg.device = device
         sae.process_state_dict_for_loading(state_dict)
+        # assign=True keeps the loader's tensors as they are, and some loaders return
+        # transposed views, which can't be saved and are slow to read row by row
+        for name, tensor in state_dict.items():
+            state_dict[name] = tensor.contiguous()
         sae.load_state_dict(state_dict, assign=True)
 
         # Apply normalization if needed
