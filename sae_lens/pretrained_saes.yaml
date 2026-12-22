@@ -43665,7 +43665,7 @@ qwen-scope-3.5-35b-a3b-base-w128k-l100:
   - id: layer39
     l0: 100
     path: layer39.sae.pt
-gemma-2-2b-res-befond:
+gemma-2-2b-res-befond-50m:
   conversion_func: befond
   links:
     model: https://huggingface.co/google/gemma-2-2b
