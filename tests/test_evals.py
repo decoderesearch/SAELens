@@ -2173,3 +2173,62 @@ def test_run_evals_rejects_transcoders_before_running_the_model(architecture: st
     with pytest.raises(ValueError, match="does not support transcoders"):
         run_evals(transcoder, MagicMock(), model, ActivationScaler())
     assert model.mock_calls == []
+
+
+@pytest.mark.parametrize(
+    ("architecture", "cfg_kwargs"), [("standard", {}), ("topk", {"k": 4})]
+)
+def test_run_evals_measures_reconstruction_when_sae_uses_error_term(
+    tiny_model_backend: str, architecture: str, cfg_kwargs: dict[str, Any]
+):
+    model = _build_tiny_model(
+        tiny_model_backend,
+        n_layers=1,
+        d_model=8,
+        n_ctx=4,
+        d_head=4,
+        n_heads=2,
+        d_mlp=16,
+        d_vocab=20,
+        act_fn="relu",
+    )
+    cfg = build_sae_cfg_for_arch(architecture, d_in=8, d_sae=16, **cfg_kwargs)
+    cfg.metadata.hook_name = "blocks.0.hook_resid_pre"
+    sae_cls, _ = SAE_CLASS_REGISTRY[architecture]
+    sae = sae_cls(cfg)
+    random_params(sae)
+    sae_with_error_term = sae_cls(cfg, use_error_term=True)
+    sae_with_error_term.load_state_dict(sae.state_dict())
+
+    store = MagicMock(spec=ActivationsStore, context_size=4)
+    store.get_batch_tokens.return_value = torch.tensor([[1, 2, 3, 4], [5, 6, 7, 8]])
+    eval_config = EvalConfig(
+        batch_size_prompts=2,
+        n_eval_reconstruction_batches=1,
+        n_eval_sparsity_variance_batches=1,
+        compute_kl=True,
+        compute_ce_loss=True,
+        compute_l2_norms=True,
+        compute_variance_metrics=True,
+    )
+
+    metrics, _ = run_evals(
+        sae, store, model, ActivationScaler(), eval_config, exclude_special_tokens=False
+    )
+    metrics_with_error_term, _ = run_evals(
+        sae_with_error_term,
+        store,
+        model,
+        ActivationScaler(),
+        eval_config,
+        exclude_special_tokens=False,
+    )
+
+    assert sae_with_error_term.use_error_term is True
+    for section in [
+        "reconstruction_quality",
+        "shrinkage",
+        "model_behavior_preservation",
+        "model_performance_preservation",
+    ]:
+        assert metrics_with_error_term[section] == pytest.approx(metrics[section])
