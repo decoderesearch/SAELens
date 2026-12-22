@@ -889,3 +889,76 @@ def test_MatryoshkaBatchTopKTrainingSAE_training_forward_pass_hooks():
     assert train_cache["hook_sae_acts_post"].equal(cache["hook_sae_acts_post"])
     assert train_cache["hook_sae_recons"].equal(cache["hook_sae_recons"])
     assert train_cache["hook_sae_recons"].equal(cache["hook_sae_output"])
+
+
+def test_MatryoshkaBatchTopKTrainingSAE_iterable_decode_respects_hook_z_reshaping():
+    n_heads = 2
+    d_head = 4
+    cfg = build_matryoshka_batchtopk_sae_training_cfg(
+        d_in=n_heads * d_head,
+        d_sae=16,
+        k=4,
+        matryoshka_widths=[4, 8, 16],
+        reshape_activations="hook_z",
+        hook_name="blocks.0.attn.hook_z",
+        device="cpu",
+    )
+    sae = MatryoshkaBatchTopKTrainingSAE(cfg)
+    random_params(sae)
+    sae.turn_on_forward_pass_hook_z_reshaping()
+
+    sae_in = torch.randn(5, n_heads, d_head)
+    feature_acts = sae.encode(sae_in)
+    levels = list(sae._iterable_decode(feature_acts, include_outer_loss=True))
+
+    assert len(levels) == 3
+    for _, decoded in levels:
+        assert decoded.shape == sae_in.shape
+    assert_close(levels[-1][1], sae.decode(feature_acts))
+
+
+@pytest.mark.parametrize("use_matryoshka_aux_loss", [True, False])
+def test_MatryoshkaBatchTopKTrainingSAE_training_forward_pass_with_hook_z_reshaping(
+    use_matryoshka_aux_loss: bool,
+):
+    n_heads = 2
+    d_head = 4
+    d_sae = 16
+    cfg = build_matryoshka_batchtopk_sae_training_cfg(
+        d_in=n_heads * d_head,
+        d_sae=d_sae,
+        k=4,
+        matryoshka_widths=[4, 8, d_sae],
+        reshape_activations="hook_z",
+        hook_name="blocks.0.attn.hook_z",
+        use_matryoshka_aux_loss=use_matryoshka_aux_loss,
+        device="cpu",
+    )
+    sae = MatryoshkaBatchTopKTrainingSAE(cfg)
+    random_params(sae)
+    sae.turn_on_forward_pass_hook_z_reshaping()
+
+    dead_neuron_mask = torch.zeros(d_sae, dtype=torch.bool)
+    dead_neuron_mask[1] = True
+    dead_neuron_mask[5:7] = True
+    dead_neuron_mask[12:16] = True
+
+    sae_in = torch.randn(6, n_heads, d_head)
+    step_input = TrainStepInput(
+        sae_in=sae_in,
+        coefficients={},
+        dead_neuron_mask=dead_neuron_mask,
+        n_training_steps=0,
+        is_logging_step=False,
+    )
+
+    output = sae.training_forward_pass(step_input)
+    assert output.sae_out.shape == sae_in.shape
+    assert torch.isfinite(output.loss)
+    assert output.losses["inner_mse_loss_4"].item() > 0
+    assert output.losses["inner_mse_loss_8"].item() > 0
+    assert output.losses["auxiliary_reconstruction_loss"].item() > 0
+
+    output.loss.backward()
+    assert sae.W_dec.grad is not None
+    assert torch.isfinite(sae.W_dec.grad).all()

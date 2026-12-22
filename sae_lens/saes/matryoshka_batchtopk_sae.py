@@ -103,7 +103,12 @@ class MatryoshkaBatchTopKTrainingSAE(BatchTopKTrainingSAE):
             else:
                 decoded = inner_feature_acts @ self.W_dec[prev_width:width] + decoded
             prev_width = width
-            yield width, self.run_time_activation_norm_fn_out(decoded)
+            yield (
+                width,
+                self.reshape_fn_out(
+                    self.run_time_activation_norm_fn_out(decoded), self.d_head
+                ),
+            )
 
     @override
     def training_forward_pass(self, step_input: TrainStepInput) -> TrainStepOutput:
@@ -198,6 +203,7 @@ class MatryoshkaBatchTopKTrainingSAE(BatchTopKTrainingSAE):
                     scaled_W_dec[prev_width:width],
                     rescale_acts_by_decoder_norm=False,
                 )
+                recons = self.reshape_fn_out(recons, self.d_head)
                 auxk_loss = (recons - residual).pow(2).sum(dim=-1).mean()
                 aux_losses.append(scale * auxk_loss)
                 prev_width = width
