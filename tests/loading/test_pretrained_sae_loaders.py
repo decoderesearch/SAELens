@@ -42,6 +42,7 @@ from sae_lens.loading.pretrained_sae_loaders import (
     get_mntss_clt_layer_config_from_hf,
     get_mwhanna_transcoder_config_from_hf,
     get_qwen_scope_config_from_hf,
+    get_sparsify_config_from_disk,
     handle_pre_6_0_config,
     llama_scope_r1_distill_sae_huggingface_loader,
     llama_scope_sae_huggingface_loader,
@@ -1321,6 +1322,7 @@ def test_sparsify_disk_loader(tmp_path: Path):
         SparseCoderConfig(num_latents=24, k=3),
         # num_latents=0 means sparsify uses d_in * expansion_factor latents
         SparseCoderConfig(expansion_factor=4, num_latents=0, k=3),
+        SparseCoderConfig(num_latents=24, k=3, normalize_decoder=False),
     ],
 )
 def test_sparsify_disk_loader_sae_matches_sparsify_outputs(
@@ -1328,6 +1330,8 @@ def test_sparsify_disk_loader_sae_matches_sparsify_outputs(
 ):
     d_in = 6
     sparsify_sae = SparseCoder(d_in, cfg=sparsify_cfg, dtype=torch.float32)
+    sparsify_sae.b_dec.data = torch.randn(d_in)
+    sparsify_sae.encoder.bias.data = torch.randn(24)
     path = tmp_path / "layers.0"
     sparsify_sae.save_to_disk(path)
 
@@ -1337,6 +1341,54 @@ def test_sparsify_disk_loader_sae_matches_sparsify_outputs(
     x = torch.randn(10, d_in)
     sparsify_out = sparsify_sae(x)
     torch.testing.assert_close(sae.decode(sae.encode(x)), sparsify_out.sae_out)
+
+
+def test_sparsify_huggingface_loader_matches_sparsify_on_mlp_sae():
+    repo = "EleutherAI/Pythia-160m-SAE-k128-768"
+    hookpoint = "layers.8.mlp"
+    sparsify_sae = SparseCoder.load_from_hub(repo, hookpoint=hookpoint).float()
+    sae = SAE.from_pretrained(repo, hookpoint, converter=sparsify_huggingface_loader)
+
+    x = sparsify_sae.b_dec + torch.randn(10, sparsify_sae.d_in)
+    torch.testing.assert_close(sae(x), sparsify_sae(x).sae_out)
+    assert sae.cfg.metadata.hook_name == "blocks.8.hook_mlp_out"
+    assert sae.cfg.metadata.model_name == "EleutherAI/pythia-160m"
+
+
+@pytest.mark.parametrize(
+    ("folder_name", "hook_name"),
+    [
+        ("embed_tokens", "hook_embed"),
+        ("layers.3", "blocks.3.hook_resid_post"),
+        ("layers.3.mlp", "blocks.3.hook_mlp_out"),
+        ("gpt_neox.layers.3.attention", "blocks.3.hook_attn_out"),
+        ("model.layers.3.self_attn", "blocks.3.hook_attn_out"),
+    ],
+)
+def test_get_sparsify_config_from_disk_maps_hookpoints(
+    tmp_path: Path, folder_name: str, hook_name: str
+):
+    path = tmp_path / folder_name
+    SparseCoder(6, cfg=SparseCoderConfig(num_latents=24, k=3)).save_to_disk(path)
+    assert get_sparsify_config_from_disk(path)["hook_name"] == hook_name
+
+
+@pytest.mark.parametrize(
+    ("folder_name", "sparsify_cfg", "match"),
+    [
+        ("layers.3.mlp", SparseCoderConfig(transcode=True), "transcoders"),
+        ("layers.3.mlp", SparseCoderConfig(skip_connection=True), "transcoders"),
+        ("layers.3.mlp", SparseCoderConfig(activation="groupmax"), "groupmax"),
+        ("layers.3.input_layernorm", SparseCoderConfig(), "input_layernorm"),
+    ],
+)
+def test_get_sparsify_config_from_disk_rejects_unsupported_saes(
+    tmp_path: Path, folder_name: str, sparsify_cfg: SparseCoderConfig, match: str
+):
+    path = tmp_path / folder_name
+    SparseCoder(6, cfg=sparsify_cfg).save_to_disk(path)
+    with pytest.raises(ValueError, match=match):
+        get_sparsify_config_from_disk(path)
 
 
 def test_get_dictionary_learning_config_1_from_hf_andy():
