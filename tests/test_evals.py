@@ -381,6 +381,39 @@ def test_run_evals_reconstruction_uses_model_kwargs(
     assert torch.equal(attention_mask, torch.tensor([[1, 0, 1, 1], [1, 1, 0, 1]]))
 
 
+def test_run_evals_does_not_rewind_the_activation_store(
+    feature_density_eval_inputs: tuple[HookedRootModule, StandardSAE, ActivationsStore],
+):
+    model, sae, _ = feature_density_eval_inputs
+    sequences = [list(range(start, start + 4)) for start in range(10)]
+    store = ActivationsStore.from_sae(
+        model,
+        sae,
+        Dataset.from_dict({"tokens": sequences}),
+        store_batch_size_prompts=2,
+        total_tokens=len(sequences),
+    )
+    # training evaluates with its own store, which has already read some tokens
+    store.get_batch_tokens()
+
+    run_evals(
+        sae,
+        store,
+        model,
+        ActivationScaler(),
+        eval_config=EvalConfig(
+            n_eval_reconstruction_batches=1,
+            n_eval_sparsity_variance_batches=1,
+            compute_ce_loss=True,
+            compute_l2_norms=True,
+        ),
+        exclude_special_tokens=False,
+    )
+
+    # each metric phase reads one batch, then training carries on after them
+    assert store.get_batch_tokens().tolist() == sequences[6:8]
+
+
 @requires_boot_native
 @torch.no_grad()
 def test_run_evals_temporal_sae_uses_full_reconstruction():
