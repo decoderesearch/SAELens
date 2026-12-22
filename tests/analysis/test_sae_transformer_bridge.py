@@ -877,6 +877,26 @@ def test_run_with_saes_restores_sae_attached_under_other_name_for_same_hook(
     assert_close(logits, expected)
 
 
+@pytest.mark.parametrize("alias_first", [True, False])
+def test_run_with_saes_given_both_names_for_same_hook_restores_previous_sae(
+    bridge_model: SAETransformerBridge, alias_first: bool
+) -> None:
+    first_name, second_name = _alias_and_resolved_names(bridge_model, alias_first)
+    d_model = bridge_model.cfg.d_model
+    bridge_model.add_sae(make_sae(d_model, first_name))
+    expected = bridge_model(PROMPT)
+
+    bridge_model.run_with_saes(
+        PROMPT, saes=[make_sae(d_model, second_name), make_sae(d_model, first_name)]
+    )
+    attached = list(bridge_model._acts_to_saes)
+    logits = bridge_model(PROMPT)
+    bridge_model.reset_saes()
+
+    assert attached == [first_name]
+    assert_close(logits, expected)
+
+
 def test_transcoder_run_with_cache(
     bridge_model: SAETransformerBridge,
     transcoder: Transcoder,

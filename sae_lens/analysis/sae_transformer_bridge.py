@@ -551,7 +551,9 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
             yield self
         finally:
             if reset_saes_end:
-                for act_name, prev_wrapper in saes_to_restore:
+                # Undo in reverse order: when two of these SAEs share a hook, the later
+                # one recorded the earlier one as the SAE to put back
+                for act_name, prev_wrapper in reversed(saes_to_restore):
                     self._reset_sae(act_name, prev_wrapper)
 
     @property
