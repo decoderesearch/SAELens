@@ -2,7 +2,8 @@ import json
 import re
 import time
 import warnings
-from pathlib import Path
+from contextlib import suppress
+from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
 
 import numpy as np
@@ -1398,9 +1399,27 @@ def get_sparsify_config_from_hf(
         force_download=force_download,
     )
     sae_path = Path(cfg_path).parent
+    # The training config is optional, and is stored next to the SAE folders
+    with suppress(EntryNotFoundError):
+        hf_hub_download(
+            repo_id,
+            filename=(PurePosixPath(folder_name).parent / "config.json").as_posix(),
+            force_download=force_download,
+        )
     return get_sparsify_config_from_disk(
         sae_path, device=device, cfg_overrides=cfg_overrides
     )
+
+
+# Maps the submodule in a sparsify hookpoint, e.g. "mlp" in "layers.5.mlp", to the
+# hook in the block holding the submodule's output. No submodule is the layer's output.
+SPARSIFY_SUBMODULE_HOOKS = {
+    None: "hook_resid_post",
+    "mlp": "hook_mlp_out",
+    "attn": "hook_attn_out",
+    "self_attn": "hook_attn_out",
+    "attention": "hook_attn_out",
+}
 
 
 def get_sparsify_config_from_disk(
@@ -1420,15 +1439,25 @@ def get_sparsify_config_from_disk(
     else:
         config_dict = {}
 
+    if (
+        old_cfg_dict.get("transcode")
+        or config_dict.get("transcode")
+        or old_cfg_dict.get("skip_connection")
+    ):
+        raise ValueError("Loading Sparsify transcoders is not supported.")
+    activation = old_cfg_dict.get("activation", "topk")
+    if activation != "topk":
+        raise ValueError(f"Unsupported Sparsify activation: {activation}")
+
     folder_name = path.name
     if folder_name == "embed_tokens":
         hook_name, layer = "hook_embed", 0
     else:
-        match = re.search(r"layers[._](\d+)", folder_name)
-        if match is None:
+        match = re.search(r"layers[._](\d+)(?:\.([\w.]+))?", folder_name)
+        if match is None or match.group(2) not in SPARSIFY_SUBMODULE_HOOKS:
             raise ValueError(f"Unrecognized Sparsify folder: {folder_name}")
         layer = int(match.group(1))
-        hook_name = f"blocks.{layer}.hook_resid_post"
+        hook_name = f"blocks.{layer}.{SPARSIFY_SUBMODULE_HOOKS[match.group(2)]}"
 
     # sparsify uses num_latents=0 to mean "use d_in * expansion_factor"
     d_sae = old_cfg_dict.get("num_latents") or (
@@ -1441,7 +1470,8 @@ def get_sparsify_config_from_disk(
         "d_sae": d_sae,
         "dtype": "bfloat16",
         "device": device or "cpu",
-        "model_name": config_dict.get("model", path.parts[-2]),
+        # Only the training config records the base model
+        "model_name": config_dict.get("model"),
         "hook_name": hook_name,
         "hook_layer": layer,
         "hook_head_index": None,
@@ -1450,7 +1480,8 @@ def get_sparsify_config_from_disk(
             "k": old_cfg_dict["k"],
             "signed": old_cfg_dict.get("signed", False),
         },
-        "apply_b_dec_to_input": not old_cfg_dict.get("normalize_decoder", False),
+        # sparsify always subtracts b_dec from the input of its SAEs
+        "apply_b_dec_to_input": True,
         "dataset_path": config_dict.get(
             "dataset", "togethercomputer/RedPajama-Data-1T-Sample"
         ),
@@ -1476,16 +1507,15 @@ def sparsify_huggingface_loader(
     force_download: bool = False,
     cfg_overrides: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, torch.Tensor], None]:
-    weights_filename = f"{folder_name}/{SPARSIFY_WEIGHTS_FILENAME}"
-    sae_path = hf_hub_download(
+    cfg_dict = get_sparsify_config_from_hf(
+        repo_id, folder_name, device, force_download, cfg_overrides
+    )
+    weights_path = hf_hub_download(
         repo_id,
-        filename=weights_filename,
+        filename=f"{folder_name}/{SPARSIFY_WEIGHTS_FILENAME}",
         force_download=force_download,
     )
-    cfg_dict, state_dict = sparsify_disk_loader(
-        Path(sae_path).parent, device=device, cfg_overrides=cfg_overrides
-    )
-    return cfg_dict, state_dict, None
+    return cfg_dict, _load_sparsify_state_dict(weights_path, cfg_dict, device), None
 
 
 def sparsify_disk_loader(
@@ -1494,23 +1524,29 @@ def sparsify_disk_loader(
     cfg_overrides: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, torch.Tensor]]:
     cfg_dict = get_sparsify_config_from_disk(path, device, cfg_overrides)
+    weights_path = Path(path) / SPARSIFY_WEIGHTS_FILENAME
+    return cfg_dict, _load_sparsify_state_dict(weights_path, cfg_dict, device)
 
-    weight_path = Path(path) / SPARSIFY_WEIGHTS_FILENAME
+
+def _load_sparsify_state_dict(
+    weights_path: str | Path, cfg_dict: dict[str, Any], device: str
+) -> dict[str, torch.Tensor]:
     state_dict_loaded = load_safetensors_weights(
-        weight_path, device=device, dtype=cfg_dict.get("dtype")
+        weights_path, device=device, dtype=cfg_dict.get("dtype")
     )
 
     W_enc = (
         state_dict_loaded["W_enc"]
         if "W_enc" in state_dict_loaded
-        else state_dict_loaded["encoder.weight"].T
+        # contiguous, since safetensors can't save a transposed view
+        else state_dict_loaded["encoder.weight"].T.contiguous()
     )
 
     # sparsify already stores W_dec as (num_latents, d_in), matching SAELens
     if "W_dec" in state_dict_loaded:
         W_dec = state_dict_loaded["W_dec"]
     else:
-        W_dec = state_dict_loaded["decoder.weight"].T
+        W_dec = state_dict_loaded["decoder.weight"].T.contiguous()
 
     if "b_enc" in state_dict_loaded:
         b_enc = state_dict_loaded["b_enc"]
@@ -1526,8 +1562,7 @@ def sparsify_disk_loader(
     else:
         b_dec = torch.zeros(cfg_dict["d_in"], dtype=W_dec.dtype, device=device)
 
-    state_dict = {"W_enc": W_enc, "b_enc": b_enc, "W_dec": W_dec, "b_dec": b_dec}
-    return cfg_dict, state_dict
+    return {"W_enc": W_enc, "b_enc": b_enc, "W_dec": W_dec, "b_dec": b_dec}
 
 
 def get_gemma_2_transcoder_config_from_hf(
