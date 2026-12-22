@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## v6.58.1 (2026-12-22)
+
+### Fix
+
+* fix: restart iterable_sequences in ActivationsStore reset_input_dataset and shuffle_input_dataset (#853) ([`326fb78`](https://github.com/decoderesearch/SAELens/commit/326fb78977861c90c732e138cb45c4d4f02c8b92))
+
+* fix: make loaded SAE weights contiguous (#862) ([`eb0a5ae`](https://github.com/decoderesearch/SAELens/commit/eb0a5ae0a2bdf3e26bc976360410bed72b221c31))
+
+* fix: treat an alias and its resolved name as the same hook in SAETransformerBridge (#859) ([`0297268`](https://github.com/decoderesearch/SAELens/commit/0297268bc238764579a55ff0ccbb99db2988352c))
+
 ## v6.58.0 (2026-12-22)
 
 ### Feature
