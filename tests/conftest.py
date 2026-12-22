@@ -1,3 +1,4 @@
+import copy
 import os
 import random
 import shutil
@@ -38,11 +39,14 @@ def _memoize(fn: Callable[..., Any], key: Callable[..., str]) -> Callable[..., A
         if k not in cache:
             try:
                 cache[k] = fn(*args, **kwargs)
-            # A missing file stays missing, e.g. a repo with no chat templates folder
+            # A missing file stays missing, e.g. a repo with no chat templates folder.
+            # Store and raise copies: a raised exception's traceback (and its
+            # cause's) keeps every frame it passed through, and the models
+            # in their locals, alive.
             except RemoteEntryNotFoundError as e:
-                cache[k] = e
+                cache[k] = copy.copy(e)
         if isinstance(cache[k], RemoteEntryNotFoundError):
-            raise cache[k]
+            raise copy.copy(cache[k])
         return cache[k]
 
     return memoized
