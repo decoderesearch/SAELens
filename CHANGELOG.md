@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## v6.57.4 (2026-12-22)
+
+### Fix
+
+* fix: read Gemma Scope 2 transcoder input after the pre-MLP norm (#860) ([`54c5005`](https://github.com/decoderesearch/SAELens/commit/54c500581debc0431b1b5339972d89853cf638e8))
+
+* fix: accept unbatched 1D inputs in MatchingPursuit SAEs (#858) ([`bba7a24`](https://github.com/decoderesearch/SAELens/commit/bba7a24fb21b68b4069eba0120bec14a9825a56e))
+
+### Test
+
+* test: memoize HF hub metadata calls per test worker to stay under HF&#39;s rate limit (#851) ([`bd7856a`](https://github.com/decoderesearch/SAELens/commit/bd7856ab7a116b706f06e5a5a5a7cd1376bbc9d7))
+
 ## v6.57.3 (2026-12-22)
 
 ### Fix
