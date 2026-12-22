@@ -985,6 +985,43 @@ def test_process_results(tmp_path: Path):
     assert csv_path.exists()
 
 
+def _reject_json_constant(name: str) -> Any:
+    raise ValueError(f"non-standard JSON constant: {name}")
+
+
+def test_process_results_writes_non_finite_metrics_as_null(tmp_path: Path):
+    eval_results = [
+        {
+            "unique_id": "test-sae",
+            "eval_cfg": {"context_size": 64, "dataset": "test/dataset"},
+            "metrics": {
+                "ce_loss_score": float("nan"),
+                "kl_div_score": -0.5,
+                "kl_div_with_sae": float("inf"),
+                "mse": float("-inf"),
+            },
+            "feature_metrics": {
+                "consistent_activation_heuristic": [2.0, float("nan")],
+            },
+        }
+    ]
+
+    process_results(eval_results, str(tmp_path))  # type: ignore
+
+    with open(tmp_path / "all_eval_results.json") as f:
+        saved = json.load(f, parse_constant=_reject_json_constant)
+    assert saved[0]["metrics"] == {
+        "ce_loss_score": None,
+        "kl_div_score": -0.5,
+        "kl_div_with_sae": None,
+        "mse": None,
+    }
+    assert saved[0]["feature_metrics"]["consistent_activation_heuristic"] == [
+        2.0,
+        None,
+    ]
+
+
 @requires_hooked_transformer
 def test_run_evals_gives_same_results_with_transformer_bridge_and_hooked_transformer():
     d_in = 64

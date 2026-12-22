@@ -993,13 +993,16 @@ def run_evaluations(args: argparse.Namespace) -> list[dict[str, Any]]:
     )
 
 
-def replace_nans_with_negative_one(obj: Any) -> Any:
+def replace_non_finite_with_none(obj: Any) -> Any:
+    # NaN and +/-inf are not valid JSON. They become null rather than a number
+    # such as -1, which is a plausible value for several metrics
+    # (e.g. ce_loss_score, kl_div_score, explained_variance, cossim).
     if isinstance(obj, dict):
-        return {k: replace_nans_with_negative_one(v) for k, v in obj.items()}
+        return {k: replace_non_finite_with_none(v) for k, v in obj.items()}
     if isinstance(obj, list):
-        return [replace_nans_with_negative_one(item) for item in obj]
-    if isinstance(obj, float) and math.isnan(obj):
-        return -1
+        return [replace_non_finite_with_none(item) for item in obj]
+    if isinstance(obj, float) and not math.isfinite(obj):
+        return None
     return obj
 
 
@@ -1009,10 +1012,8 @@ def process_results(
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
 
-    # Replace NaNs with -1 in each result
-    cleaned_results = [
-        replace_nans_with_negative_one(result) for result in eval_results
-    ]
+    # Replace NaNs and infinities with None (null in JSON) in each result
+    cleaned_results = [replace_non_finite_with_none(result) for result in eval_results]
 
     # Save individual JSON files
     for result in cleaned_results:
