@@ -4,6 +4,7 @@ from typing import Any, Callable
 import pytest
 import torch
 
+from sae_lens.saes.sae import SAE
 from sae_lens.saes.transcoder import (
     JumpReLUSkipTranscoder,
     JumpReLUSkipTranscoderConfig,
@@ -879,14 +880,25 @@ class TestTopKTranscoder:
         with pytest.raises(NotImplementedError):
             transcoder.fold_W_dec_norm()
 
-    def test_save_and_load(self, tmp_path: Any):
-        cfg = build_topk_skip_transcoder_cfg(k=4, rescale_acts_by_decoder_norm=True)
-        transcoder = TopKSkipTranscoder(cfg)
+    @pytest.mark.parametrize(
+        "build_cfg, sae_class",
+        [
+            (build_topk_transcoder_cfg, TopKTranscoder),
+            (build_topk_skip_transcoder_cfg, TopKSkipTranscoder),
+        ],
+    )
+    def test_save_and_load(
+        self,
+        build_cfg: Callable[..., TopKTranscoderConfig],
+        sae_class: type,
+        tmp_path: Any,
+    ):
+        transcoder = sae_class(build_cfg(k=4, rescale_acts_by_decoder_norm=True))
         random_params(transcoder)
         transcoder.save_model(tmp_path)
-        loaded = TopKSkipTranscoder.load_from_disk(tmp_path)
-        assert isinstance(loaded, TopKSkipTranscoder)
+        loaded = SAE.load_from_disk(tmp_path)
+        assert type(loaded) is sae_class
         assert loaded.cfg.k == 4
         assert loaded.cfg.rescale_acts_by_decoder_norm is True
-        x = torch.randn(5, cfg.d_in)
+        x = torch.randn(5, transcoder.cfg.d_in)
         assert_close(loaded(x), transcoder(x))
