@@ -2,6 +2,7 @@ import json
 import re
 import time
 import warnings
+from contextlib import suppress
 from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
 
@@ -1397,16 +1398,13 @@ def get_sparsify_config_from_hf(
         force_download=force_download,
     )
     sae_path = Path(cfg_path).parent
-    try:
-        # The training config is optional, and is stored next to the SAE folders
+    # The training config is optional, and is stored next to the SAE folders
+    with suppress(EntryNotFoundError):
         hf_hub_download(
             repo_id,
             filename=(PurePosixPath(folder_name).parent / "config.json").as_posix(),
             force_download=force_download,
         )
-    except EntryNotFoundError:
-        # The parent folder of a downloaded SAE is named after the commit hash
-        cfg_overrides = {"model_name": repo_id, **(cfg_overrides or {})}
     return get_sparsify_config_from_disk(
         sae_path, device=device, cfg_overrides=cfg_overrides
     )
@@ -1471,7 +1469,8 @@ def get_sparsify_config_from_disk(
         "d_sae": d_sae,
         "dtype": "bfloat16",
         "device": device or "cpu",
-        "model_name": config_dict.get("model", path.parts[-2]),
+        # Only the training config records the base model
+        "model_name": config_dict.get("model"),
         "hook_name": hook_name,
         "hook_layer": layer,
         "hook_head_index": None,
@@ -1538,14 +1537,15 @@ def _load_sparsify_state_dict(
     W_enc = (
         state_dict_loaded["W_enc"]
         if "W_enc" in state_dict_loaded
-        else state_dict_loaded["encoder.weight"].T
+        # contiguous, since safetensors can't save a transposed view
+        else state_dict_loaded["encoder.weight"].T.contiguous()
     )
 
     # sparsify already stores W_dec as (num_latents, d_in), matching SAELens
     if "W_dec" in state_dict_loaded:
         W_dec = state_dict_loaded["W_dec"]
     else:
-        W_dec = state_dict_loaded["decoder.weight"].T
+        W_dec = state_dict_loaded["decoder.weight"].T.contiguous()
 
     if "b_enc" in state_dict_loaded:
         b_enc = state_dict_loaded["b_enc"]

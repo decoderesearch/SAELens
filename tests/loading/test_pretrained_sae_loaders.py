@@ -43,6 +43,7 @@ from sae_lens.loading.pretrained_sae_loaders import (
     get_mwhanna_transcoder_config_from_hf,
     get_qwen_scope_config_from_hf,
     get_sparsify_config_from_disk,
+    get_sparsify_config_from_hf,
     handle_pre_6_0_config,
     llama_scope_r1_distill_sae_huggingface_loader,
     llama_scope_sae_huggingface_loader,
@@ -1330,8 +1331,8 @@ def test_sparsify_disk_loader_sae_matches_sparsify_outputs(
 ):
     d_in = 6
     sparsify_sae = SparseCoder(d_in, cfg=sparsify_cfg, dtype=torch.float32)
-    sparsify_sae.b_dec.data = torch.randn(d_in)
-    sparsify_sae.encoder.bias.data = torch.randn(24)
+    # a new SparseCoder has zero biases, which would hide how they're loaded
+    random_params(sparsify_sae)
     path = tmp_path / "layers.0"
     sparsify_sae.save_to_disk(path)
 
@@ -1341,6 +1342,44 @@ def test_sparsify_disk_loader_sae_matches_sparsify_outputs(
     x = torch.randn(10, d_in)
     sparsify_out = sparsify_sae(x)
     torch.testing.assert_close(sae.decode(sae.encode(x)), sparsify_out.sae_out)
+
+
+def test_sparsify_disk_loader_sae_can_be_saved_and_reloaded(tmp_path: Path):
+    sparsify_sae = SparseCoder(6, cfg=SparseCoderConfig(num_latents=24, k=3))
+    random_params(sparsify_sae)
+    sparsify_sae.save_to_disk(tmp_path / "layers.0")
+    sae = SAE.load_from_disk(
+        tmp_path / "layers.0", converter=sparsify_disk_loader, dtype="float32"
+    )
+
+    sae.save_model(tmp_path / "saved")
+    reloaded = SAE.load_from_disk(tmp_path / "saved")
+
+    x = torch.randn(10, 6)
+    torch.testing.assert_close(reloaded(x), sae(x))
+
+
+@pytest.mark.parametrize("model", ["EleutherAI/pythia-70m", None])
+def test_get_sparsify_config_from_hf_reads_model_name_from_training_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: str | None
+):
+    # tmp_path stands in for the downloaded repo, which may have no training config
+    SparseCoder(6, cfg=SparseCoderConfig(num_latents=24, k=3)).save_to_disk(
+        tmp_path / "layers.3"
+    )
+    if model is not None:
+        (tmp_path / "config.json").write_text(json.dumps({"model": model}))
+
+    def mock_hf_hub_download(repo_id: str, filename: str, **kwargs: Any) -> str:  # noqa: ARG001
+        if not (tmp_path / filename).exists():
+            raise EntryNotFoundError(f"{filename} not found")
+        return str(tmp_path / filename)
+
+    monkeypatch.setattr(
+        "sae_lens.loading.pretrained_sae_loaders.hf_hub_download", mock_hf_hub_download
+    )
+    cfg_dict = get_sparsify_config_from_hf("EleutherAI/sae-repo", "layers.3", "cpu")
+    assert cfg_dict["model_name"] == model
 
 
 def test_sparsify_huggingface_loader_matches_sparsify_on_mlp_sae():
