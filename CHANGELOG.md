@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## v6.59.1 (2026-12-22)
+
+### Build
+
+* build: write the sdist in pax tar format by bumping uv_build to 0.14 (#863) ([`e8d0e57`](https://github.com/decoderesearch/SAELens/commit/e8d0e576cae52b1d84f031432b676af7111170a6))
+
+### Fix
+
+* fix: scale BeFOND activations by decoder norm, with a unit-norm W_dec (#864) ([`abca859`](https://github.com/decoderesearch/SAELens/commit/abca8596b254529b1f0dd81048b8555b15f01e51))
+
 ## v6.59.0 (2026-12-22)
 
 ### Feature
