@@ -215,8 +215,6 @@ def run_evals(
                 }
             )
 
-        activation_store.reset_input_dataset()
-
     if compute_sparsity_variance_metrics:
         sparsity_variance_metrics, feature_metrics = get_sparsity_and_variance_metrics(
             sae,
