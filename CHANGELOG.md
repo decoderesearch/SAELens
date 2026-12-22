@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v6.59.0 (2026-12-22)
+
+### Feature
+
+* feat: add inference support for BeFOND SAEs (#839) ([`69c47eb`](https://github.com/decoderesearch/SAELens/commit/69c47ebd96f3f77111f883999693c51aa1f92db7))
+
 ## v6.58.1 (2026-12-22)
 
 ### Fix
