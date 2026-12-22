@@ -121,6 +121,24 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
             )
         return resolved if isinstance(resolved, str) else hook_name
 
+    def _attached_name(self, hook_name: str) -> str:
+        """Return the name of the SAE attached at the same hook as hook_name.
+
+        An alias and its resolved name refer to the same hook, so an SAE attached
+        under one is found under the other. Returns hook_name if none is attached.
+        """
+        if hook_name in self._acts_to_saes:
+            return hook_name
+        actual = self._resolve_hook_name(hook_name)
+        return next(
+            (
+                name
+                for name in self._acts_to_saes
+                if self._resolve_hook_name(name) == actual
+            ),
+            hook_name,
+        )
+
     def get_sae_hook_name(
         self, sae: SAE[Any], internal: str = "hook_sae_acts_post"
     ) -> str:
@@ -203,8 +221,9 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         # Fully detach whatever is attached under this hook name before replacing it.
         # A transcoder sits at its output hook, so overwriting only its
         # _acts_to_saes entry would leave it spliced into the model.
-        if input_hook_alias in self._acts_to_saes:
-            self._reset_sae(input_hook_alias)
+        attached_name = self._attached_name(input_hook_alias)
+        if attached_name in self._acts_to_saes:
+            self._reset_sae(attached_name)
 
         bridge_disabled_hook_z_reshaping = False
         # Bridge hook aliases provide already-flattened (batch, pos, d_model) tensors,
@@ -522,7 +541,7 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         try:
             for sae in saes:
                 act_name = sae.cfg.metadata.hook_name
-                prev_wrapper = self._acts_to_saes.get(act_name, None)
+                prev_wrapper = self._acts_to_saes.get(self._attached_name(act_name))
                 saes_to_restore.append((act_name, prev_wrapper))
                 self.add_sae(
                     sae,
@@ -532,7 +551,9 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
             yield self
         finally:
             if reset_saes_end:
-                for act_name, prev_wrapper in saes_to_restore:
+                # Undo in reverse order: when two of these SAEs share a hook, the later
+                # one recorded the earlier one as the SAE to put back
+                for act_name, prev_wrapper in reversed(saes_to_restore):
                     self._reset_sae(act_name, prev_wrapper)
 
     @property
