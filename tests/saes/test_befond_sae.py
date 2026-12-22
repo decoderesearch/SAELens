@@ -20,7 +20,9 @@ def _build_befond_sae(d_in: int = 8, d_sae: int = 16, **cfg_kwargs: Any) -> BeFO
         )
     )
     with torch.no_grad():
-        sae.W_dec.copy_(torch.randn(d_sae, d_in) / d_in**0.5)
+        W_dec = torch.randn(d_sae, d_in) / d_in**0.5
+        sae.W_dec.copy_(W_dec / W_dec.norm(dim=-1, keepdim=True))
+        sae.decoder_norms.copy_(W_dec.norm(dim=-1))
         sae.b_dec.copy_(torch.randn(d_in))
         sae.prior_logits.copy_(torch.randn(d_sae))
         a = torch.randn(d_in, d_in)

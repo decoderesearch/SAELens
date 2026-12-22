@@ -17,10 +17,11 @@ class BeFONDSAEConfig(SAEConfig):
     Configuration for BeFOND SAE inference.
 
     BeFOND has no learned encoder. Each latent is a Bernoulli variable with a learned
-    prior, and the input is modelled as ``b_dec + z @ W_dec`` plus Gaussian noise with
-    precision ``noise_precision``. Encoding runs ``n_inference_steps`` steps of
-    natural-gradient inference on the latents' logits (BeFOND's ETD1 integrator with
-    one update per step) and reads out the posterior probabilities above 0.5.
+    prior, and the input is modelled as ``b_dec + (z * decoder_norms) @ W_dec`` plus
+    Gaussian noise with precision ``noise_precision``. Encoding runs
+    ``n_inference_steps`` steps of natural-gradient inference on the latents' logits
+    (BeFOND's ETD1 integrator with one update per step) and reads out the posterior
+    probabilities above 0.5, scaled by ``decoder_norms``.
 
     Args:
         n_inference_steps: Number of inference steps.
@@ -59,11 +60,12 @@ class BeFONDSAE(SAE[BeFONDSAEConfig]):
     The original model works on whitened activations with a diagonal noise variance.
     Its whitening is folded into the parameters here, so W_dec and b_dec are in the
     model's activation space, and the noise becomes a full Gaussian with precision
-    ``noise_precision`` (d_in, d_in). Feature activations are posterior probabilities,
-    so they lie in (0.5, 1] when a feature is active.
+    ``noise_precision`` (d_in, d_in). W_dec has unit-norm rows, and an active feature's
+    activation is its posterior probability, in (0.5, 1], times its decoder norm.
     """
 
     W_dec: nn.Parameter
+    decoder_norms: nn.Parameter
     b_dec: nn.Parameter
     prior_logits: nn.Parameter
     noise_precision: nn.Parameter
@@ -74,7 +76,9 @@ class BeFONDSAE(SAE[BeFONDSAEConfig]):
         dtype, device = self.dtype, self.device
         w_dec_data = torch.empty(d_sae, d_in, dtype=dtype, device=device)
         nn.init.kaiming_uniform_(w_dec_data)
-        self.W_dec = nn.Parameter(w_dec_data)
+        norms = w_dec_data.norm(dim=-1)
+        self.W_dec = nn.Parameter(w_dec_data / norms[:, None])
+        self.decoder_norms = nn.Parameter(norms)
         self.b_dec = nn.Parameter(torch.zeros(d_in, dtype=dtype, device=device))
         self.prior_logits = nn.Parameter(torch.zeros(d_sae, dtype=dtype, device=device))
         self.noise_precision = nn.Parameter(torch.eye(d_in, dtype=dtype, device=device))
@@ -84,23 +88,27 @@ class BeFONDSAE(SAE[BeFONDSAEConfig]):
         sae_in = self.process_sae_in(x)
         logits = self.hook_sae_acts_pre(self._infer_logits(sae_in))
         probs = torch.exp(-F.softplus(-logits))
-        return self.hook_sae_acts_post(probs * (probs > 0.5))
+        return self.hook_sae_acts_post(probs * (probs > 0.5) * self.decoder_norms)
 
     def _infer_logits(self, sae_in: torch.Tensor) -> torch.Tensor:
         beta, h = self.cfg.kl_beta, self.cfg.inference_step_size
         gain = 1 / beta if math.isinf(h) else -math.expm1(-beta * h) / beta
         retention = self.cfg.prior_retention
-        # Diagonal of W_dec @ noise_precision @ W_dec.T, without the (d_sae, d_sae) matrix
-        gram_diagonal = ((self.W_dec @ self.noise_precision) * self.W_dec).sum(dim=-1)
+        norms = self.decoder_norms
+        # Diagonal of D @ noise_precision @ D.T, where D = norms[:, None] * W_dec,
+        # without the (d_sae, d_sae) matrix
+        gram_diagonal = norms**2 * (
+            (self.W_dec @ self.noise_precision) * self.W_dec
+        ).sum(dim=-1)
         x = sae_in.reshape(-1, self.cfg.d_in)
         logits = self.prior_logits.expand(len(x), -1)
         for _ in range(self.cfg.n_inference_steps):
             reference = retention * logits + (1 - retention) * self.prior_logits
             probs = torch.exp(-F.softplus(-logits))
             complement = torch.exp(-F.softplus(logits))
-            residual = x - (probs @ self.W_dec + self.b_dec)
+            residual = x - ((probs * norms) @ self.W_dec + self.b_dec)
             direction = (
-                residual @ self.noise_precision @ self.W_dec.T
+                residual @ self.noise_precision @ self.W_dec.T * norms
                 - beta * (logits - reference)
                 - 0.5 * gram_diagonal * (complement - probs)
             )
