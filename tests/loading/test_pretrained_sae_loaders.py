@@ -3072,8 +3072,8 @@ def test_get_with_rate_limit_retry_does_not_retry_other_errors(
 def _befond_reference(
     raw: torch.Tensor, fit: dict[str, torch.Tensor], recipe: dict[str, Any]
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    # BeFOND's inference on whitened activations, as described in
-    # https://arxiv.org/abs/2610.07389
+    # BeFOND's inference on whitened activations (https://arxiv.org/abs/2610.07389), with
+    # the readout of its reference encoder: probabilities times raw-space decoder norms
     decoder, prior = fit["decoder"], fit["prior_logits"]
     bias = fit.get("bias", torch.zeros(decoder.shape[0], dtype=decoder.dtype))
     precision = torch.exp(-fit["log_variance"])
@@ -3107,9 +3107,13 @@ def _befond_reference(
         )
         logits = logits + gain * direction
     probs = torch.exp(-torch.nn.functional.softplus(-logits))
-    codes = probs * (probs > 0.5)
-    whitened_recons = codes @ decoder.T + bias
-    return codes, whitened_recons @ fit["dewhitener"] + fit["mean"]
+    active_probs = probs * (probs > 0.5)
+    whitened_recons = active_probs @ decoder.T + bias
+    decoder_norms = (decoder.T @ fit["dewhitener"]).norm(dim=-1)
+    return (
+        active_probs * decoder_norms,
+        whitened_recons @ fit["dewhitener"] + fit["mean"],
+    )
 
 
 def _write_befond_run(
@@ -3224,6 +3228,7 @@ def test_befond_huggingface_loader_folds_whitening_without_changing_the_sae(
     assert torch.equal(codes > 0, expected_codes > 0)
     assert_close(codes, expected_codes)
     assert_close(sae.decode(codes), expected_recons)
+    assert_close(sae.W_dec.norm(dim=-1), torch.ones(d_sae, dtype=torch.float64))
 
 
 def test_get_befond_config_from_hf_rejects_inference_it_cannot_reproduce(

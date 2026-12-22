@@ -2167,13 +2167,17 @@ def befond_huggingface_loader(
 
     # BeFOND models whitened activations (x - mean) @ whitener as bias + z @ decoder.T
     # plus Gaussian noise with a diagonal precision. In the activations' own space,
-    # that's b_dec + z @ W_dec plus Gaussian noise with a full precision matrix.
+    # that's b_dec + (z * decoder_norms) @ W_dec plus Gaussian noise with a full
+    # precision matrix.
     dtype = str_to_dtype(cfg_dict["dtype"])
     matmul_dtype = torch.promote_types(decoder.dtype, dtype)
+    W_dec = decoder.T.to(matmul_dtype) @ dewhitener.to(decoder.device, matmul_dtype)
+    # Unit-norm decoder rows, as BeFOND's reference encoder and decoder use
+    decoder_norms = W_dec.norm(dim=-1)
+    W_dec /= decoder_norms[:, None]
     state_dict = {
-        "W_dec": (
-            decoder.T.to(matmul_dtype) @ dewhitener.to(decoder.device, matmul_dtype)
-        ).to(dtype),
+        "W_dec": W_dec.to(dtype),
+        "decoder_norms": decoder_norms.to(dtype),
         "b_dec": (bias @ dewhitener + mean).to(device=device, dtype=dtype),
         "prior_logits": weights["prior_logits"].to(dtype),
         "noise_precision": ((whitener * precision) @ whitener.T).to(
