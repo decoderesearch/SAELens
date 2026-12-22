@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## v6.58.0 (2026-12-22)
+
+### Feature
+
+* feat: add TopK transcoder and TopK skip transcoder (#854) ([`38a8582`](https://github.com/decoderesearch/SAELens/commit/38a85824f2f32055cc0e5b937094786ab0765365))
+
+### Fix
+
+* fix: write non-finite eval metrics as null instead of -1 (#857) ([`e9dc5ec`](https://github.com/decoderesearch/SAELens/commit/e9dc5ecbe6b00c0d7646081cdea8bdb3ddafe717))
+
+* fix(evals): temporarily disable SAE _use_error_term during evaluation (#852) ([`727f0fc`](https://github.com/decoderesearch/SAELens/commit/727f0fcb09e90704e7e65854a5973a509a70256d))
+
+* fix: subtract b_dec when loading sparsify SAEs (#861) ([`44ce505`](https://github.com/decoderesearch/SAELens/commit/44ce50506826e44ab46ce8926c00c43119ccd204))
+
 ## v6.57.4 (2026-12-22)
 
 ### Fix
