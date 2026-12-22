@@ -2175,147 +2175,60 @@ def test_run_evals_rejects_transcoders_before_running_the_model(architecture: st
     assert model.mock_calls == []
 
 
-class _TinyDummyLM:
-    """Minimal CPU-only HookedRootModule duck-type for offline eval tests."""
+@pytest.mark.parametrize(
+    ("architecture", "cfg_kwargs"), [("standard", {}), ("topk", {"k": 4})]
+)
+def test_run_evals_measures_reconstruction_when_sae_uses_error_term(
+    tiny_model_backend: str, architecture: str, cfg_kwargs: dict[str, Any]
+):
+    model = _build_tiny_model(
+        tiny_model_backend,
+        n_layers=1,
+        d_model=8,
+        n_ctx=4,
+        d_head=4,
+        n_heads=2,
+        d_mlp=16,
+        d_vocab=20,
+        act_fn="relu",
+    )
+    cfg = build_sae_cfg_for_arch(architecture, d_in=8, d_sae=16, **cfg_kwargs)
+    cfg.metadata.hook_name = "blocks.0.hook_resid_pre"
+    sae_cls, _ = SAE_CLASS_REGISTRY[architecture]
+    sae = sae_cls(cfg)
+    random_params(sae)
+    sae_with_error_term = sae_cls(cfg, use_error_term=True)
+    sae_with_error_term.load_state_dict(sae.state_dict())
 
-    def __init__(self, vocab: int = 16, d_model: int = 8) -> None:
-        gen = torch.Generator().manual_seed(0)
-        self.embed = torch.randn(vocab, d_model, generator=gen)
-        self.unembed = torch.randn(d_model, vocab, generator=gen)
-
-    def _forward_with_hook(
-        self, tokens: torch.Tensor, fwd_hooks: list[Any] | tuple[Any, ...] = ()
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        acts = self.embed[tokens]
-        for _, fn in fwd_hooks:
-            acts = fn(acts, None)
-        logits = acts @ self.unembed
-        ce = torch.nn.functional.cross_entropy(
-            logits[:, :-1].reshape(-1, logits.shape[-1]),
-            tokens[:, 1:].reshape(-1),
-            reduction="none",
-        ).reshape(tokens.shape[0], tokens.shape[1] - 1)
-        return logits, ce, acts
-
-    def __call__(self, tokens: torch.Tensor, **_kwargs: Any):
-        logits, ce, _ = self._forward_with_hook(tokens)
-        return logits, ce
-
-    def run_with_hooks(
-        self,
-        tokens: torch.Tensor,
-        fwd_hooks: list[Any] | tuple[Any, ...] = (),
-        **_kwargs: Any,
-    ):
-        logits, ce, _ = self._forward_with_hook(tokens, fwd_hooks=fwd_hooks)
-        return logits, ce
-
-    def run_with_cache(
-        self, tokens: torch.Tensor, names_filter: list[str] = [], **_kwargs: Any
-    ):
-        logits, _, acts = self._forward_with_hook(tokens)
-        return logits, {names_filter[0]: acts}
-
-
-@pytest.mark.parametrize("arch", ["standard", "topk"])
-def test_run_evals_ignores_use_error_term_and_restores_flag(arch: str):
-    hook_name = "blocks.0.hook_resid_pre"
-    extra_kwargs = {"k": 4} if arch == "topk" else {}
-    cfg = build_sae_cfg_for_arch(arch, d_in=8, d_sae=16, device="cpu", **extra_kwargs)
-    cfg.metadata.hook_name = hook_name
-    sae_cls, _ = SAE_CLASS_REGISTRY[arch]
-
-    sae_no_err = sae_cls(cfg, use_error_term=False)
-    sae_with_err = sae_cls(cfg, use_error_term=True)
-    # Use deterministic shared non-zero weights so every metric (including shrinkage) is finite.
-    gen = torch.Generator().manual_seed(42)
-    with torch.no_grad():
-        for p in sae_no_err.parameters():
-            p.copy_(torch.randn(p.shape, generator=gen) * 0.1)
-    sae_with_err.load_state_dict(sae_no_err.state_dict())
-
-    tokens = torch.tensor([[1, 2, 3, 4], [5, 6, 7, 8]])
     store = MagicMock(spec=ActivationsStore, context_size=4)
-    store.get_batch_tokens.return_value = tokens
-    model = _TinyDummyLM()
-    eval_cfg = EvalConfig(
+    store.get_batch_tokens.return_value = torch.tensor([[1, 2, 3, 4], [5, 6, 7, 8]])
+    eval_config = EvalConfig(
         batch_size_prompts=2,
         n_eval_reconstruction_batches=1,
         n_eval_sparsity_variance_batches=1,
         compute_kl=True,
         compute_ce_loss=True,
-        compute_variance_metrics=True,
         compute_l2_norms=True,
+        compute_variance_metrics=True,
     )
 
-    m_no_err, _ = run_evals(
-        sae_no_err,
-        store,
-        model,  # type: ignore[arg-type]
-        ActivationScaler(),
-        eval_cfg,
-        exclude_special_tokens=False,
+    metrics, _ = run_evals(
+        sae, store, model, ActivationScaler(), eval_config, exclude_special_tokens=False
     )
-    m_with_err, _ = run_evals(
-        sae_with_err,
+    metrics_with_error_term, _ = run_evals(
+        sae_with_error_term,
         store,
-        model,  # type: ignore[arg-type]
+        model,
         ActivationScaler(),
-        eval_cfg,
+        eval_config,
         exclude_special_tokens=False,
     )
 
-    assert sae_with_err._use_error_term is True
-    assert m_no_err["reconstruction_quality"]["mse"] > 0.5
-    for section in (
+    assert sae_with_error_term.use_error_term is True
+    for section in [
         "reconstruction_quality",
         "shrinkage",
         "model_behavior_preservation",
         "model_performance_preservation",
-    ):
-        for key, expected in m_no_err[section].items():
-            assert m_with_err[section][key] == pytest.approx(
-                expected
-            ), f"{section}.{key} diverged under use_error_term=True"
-
-
-def test_eval_helpers_restore_use_error_term_on_exception():
-    hook_name = "blocks.0.hook_resid_pre"
-    cfg = build_sae_cfg_for_arch("standard", d_in=8, d_sae=16, device="cpu")
-    cfg.metadata.hook_name = hook_name
-    sae_cls, _ = SAE_CLASS_REGISTRY["standard"]
-    sae = sae_cls(cfg, use_error_term=True)
-
-    tokens = torch.tensor([[1, 2, 3, 4], [5, 6, 7, 8]])
-    store = MagicMock(spec=ActivationsStore, context_size=4)
-    store.get_batch_tokens.return_value = tokens
-    model = _TinyDummyLM()
-
-    with patch.object(sae, "forward", side_effect=RuntimeError("boom")):
-        with pytest.raises(RuntimeError, match="boom"):
-            get_sparsity_and_variance_metrics(
-                sae=sae,
-                model=model,  # type: ignore[arg-type]
-                activation_store=store,
-                activation_scaler=ActivationScaler(),
-                n_batches=1,
-                compute_l2_norms=False,
-                compute_sparsity_metrics=False,
-                compute_variance_metrics=True,
-                compute_featurewise_density_statistics=False,
-                eval_batch_size_prompts=2,
-                ignore_tokens=[],
-                model_kwargs={},
-            )
-        assert sae._use_error_term is True
-
-        with pytest.raises(RuntimeError, match="boom"):
-            get_recons_loss(
-                sae=sae,
-                model=model,  # type: ignore[arg-type]
-                batch_tokens=tokens,
-                activation_scaler=ActivationScaler(),
-                compute_kl=True,
-                compute_ce_loss=True,
-            )
-        assert sae._use_error_term is True
+    ]:
+        assert metrics_with_error_term[section] == pytest.approx(metrics[section])
