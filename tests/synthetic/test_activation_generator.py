@@ -784,3 +784,19 @@ class TestActivationGeneratorSparseOutput:
         assert samples.is_sparse
         dense = samples.to_dense()
         assert torch.allclose(dense, torch.full((10, 5), 2.0))
+
+
+def test_ActivationGenerator_to_moves_full_correlation_matrix():
+    generator = ActivationGenerator(
+        num_features=4,
+        firing_probabilities=0.5,
+        correlation_matrix=torch.eye(4),
+    )
+
+    generator.to("meta")
+
+    assert generator.correlation_matrix is not None
+    assert generator.correlation_thresholds is not None
+    assert generator.correlation_matrix.device.type == "meta"
+    assert generator.correlation_thresholds.device.type == "meta"
+    assert generator.firing_probabilities.device.type == "meta"
