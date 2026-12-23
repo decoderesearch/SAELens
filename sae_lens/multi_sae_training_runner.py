@@ -21,6 +21,7 @@ V1 limitations:
 
 from __future__ import annotations
 
+import copy
 import json
 import signal
 import uuid
@@ -308,7 +309,11 @@ class MultiSAETrainingRunnerConfig:
             "_hook_names_per_sae",
             "_hook_head_indices_per_sae",
         }
-        d = {k: v for k, v in asdict(self).items() if k not in excluded}
+        # asdict deep-copies every field, so drop the evaluator before calling it:
+        # it can hold state that is slow or impossible to copy (a model, a lock).
+        cfg = copy.copy(self)
+        cfg.evaluator = None
+        d = {k: v for k, v in asdict(cfg).items() if k not in excluded}
         d["saes"] = {name: cfg.to_dict() for name, cfg in self.saes.items()}
         return d
 
