@@ -180,10 +180,11 @@ from sae_lens.synthetic import HierarchyNode, hierarchy_modifier
 # Feature 0 is parent of features 1 and 2
 # Feature 1 is parent of feature 3
 hierarchy = HierarchyNode.from_dict({
-    0: {
-        1: {3: {}},
-        2: {},
-    }
+    "feature_index": 0,
+    "children": [
+        {"feature_index": 1, "children": [{"feature_index": 3}]},
+        {"feature_index": 2},
+    ],
 })
 
 modifier = hierarchy_modifier(hierarchy)

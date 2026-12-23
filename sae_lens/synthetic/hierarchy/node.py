@@ -7,6 +7,17 @@ from typing import Any
 
 from sae_lens.synthetic.hierarchy.validation import validate_hierarchy
 
+_NODE_DICT_KEYS = frozenset(
+    {
+        "feature_index",
+        "children",
+        "mutually_exclusive_children",
+        "scale_children_by_parent",
+        "id",
+        "feature_id",
+    }
+)
+
 
 class HierarchyNode:
     """
@@ -45,11 +56,23 @@ class HierarchyNode:
                 - children (optional): List of child tree dictionaries
                 - mutually_exclusive_children (optional): Whether children are exclusive
                 - scale_children_by_parent (optional): Whether to rescale children
-                - id (optional): Identifier for this node
+                - id (optional): Identifier for this node. `feature_id`, the key
+                  that `Hierarchy.to_dict()` writes, is read as well.
 
         Returns:
             HierarchyNode instance
+
+        Raises:
+            ValueError: If the dictionary has a key that is not listed above
         """
+        unknown_keys = set(tree_dict) - _NODE_DICT_KEYS
+        if unknown_keys:
+            # e.g. a nested {parent: {child: {}}} dict, which would otherwise be
+            # read as a node with no feature and no children
+            raise ValueError(
+                f"Unknown keys in hierarchy node dict: {sorted(map(str, unknown_keys))}. "
+                f"Allowed keys are {sorted(_NODE_DICT_KEYS)}."
+            )
         children = [
             HierarchyNode.from_dict(child_dict)
             for child_dict in tree_dict.get("children", [])
@@ -61,7 +84,7 @@ class HierarchyNode:
                 "mutually_exclusive_children", False
             ),
             scale_children_by_parent=tree_dict.get("scale_children_by_parent", False),
-            feature_id=tree_dict.get("id"),
+            feature_id=tree_dict.get("id", tree_dict.get("feature_id")),
         )
 
     def __init__(
