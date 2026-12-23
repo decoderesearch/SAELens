@@ -21,10 +21,10 @@ from dictionary_learning.trainers.matryoshka_batch_top_k import (
 )
 from huggingface_hub import hf_hub_download as real_hf_hub_download
 from huggingface_hub.utils import EntryNotFoundError
-from safetensors.torch import save_file
+from safetensors.torch import load_file, save_file
 from sparsify import SparseCoder, SparseCoderConfig
 
-from sae_lens import JumpReLUSAE, StandardSAE, StandardSAEConfig
+from sae_lens import AbsTopKSAE, JumpReLUSAE, StandardSAE, StandardSAEConfig, TopKSAE
 from sae_lens.analysis.sae_transformer_bridge import SAETransformerBridge
 from sae_lens.loading.pretrained_sae_loaders import (
     _get_with_rate_limit_retry,
@@ -1484,6 +1484,94 @@ def test_get_sparsify_config_from_disk_rejects_unsupported_saes(
     SparseCoder(6, cfg=sparsify_cfg).save_to_disk(path)
     with pytest.raises(ValueError, match=match):
         get_sparsify_config_from_disk(path)
+
+
+def _save_old_sparsify_sae(
+    path: Path, signed: bool | None, d_in: int = 6, d_sae: int = 24, k: int = 3
+) -> dict[str, torch.Tensor]:
+    """Write a sparsify SAE in the on-disk format of older sparsify (EleutherAI/sae)
+    releases, which stored a ``signed`` flag in cfg.json. Current sparsify no longer
+    has that option, so the flag is added to the saved config by hand.
+    """
+    sparsify_sae = SparseCoder(
+        d_in, cfg=SparseCoderConfig(num_latents=d_sae, k=k), dtype=torch.float32
+    )
+    # random_params only draws non-negative values, which would hide sign errors
+    generator = torch.Generator().manual_seed(0)
+    with torch.no_grad():
+        for param in sparsify_sae.parameters():
+            param.copy_(torch.randn(param.shape, generator=generator))
+    sparsify_sae.save_to_disk(path)
+    cfg = json.loads((path / "cfg.json").read_text())
+    if signed is not None:
+        cfg["signed"] = signed
+    (path / "cfg.json").write_text(json.dumps(cfg))
+    return load_file(path / "sae.safetensors")
+
+
+def _old_sparsify_reference(
+    weights: dict[str, torch.Tensor], x: torch.Tensor, k: int, signed: bool
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Encode/decode as older sparsify did, returning (dense feature acts, output)."""
+    W_enc = weights["encoder.weight"].T
+    pre_acts = (x - weights["b_dec"]) @ W_enc + weights["encoder.bias"]
+    if signed:
+        # signed: skip the ReLU, pick the top-k by magnitude, keep their signs
+        indices = pre_acts.abs().topk(k, dim=-1, sorted=False).indices
+        values = pre_acts.gather(-1, indices)
+    else:
+        pre_acts = pre_acts.relu()
+        values, indices = pre_acts.topk(k, dim=-1, sorted=False)
+    acts = torch.zeros_like(pre_acts).scatter(-1, indices, values)
+    return acts, acts @ weights["W_dec"] + weights["b_dec"]
+
+
+@pytest.mark.parametrize("signed", [True, False, None])
+def test_sparsify_disk_loader_loads_old_signed_topk_as_abstopk(
+    tmp_path: Path, signed: bool | None
+):
+    d_in, d_sae, k = 6, 24, 3
+    path = tmp_path / "layers.0"
+    weights = _save_old_sparsify_sae(path, signed, d_in, d_sae, k)
+
+    sae = SAE.load_from_disk(path, converter=sparsify_disk_loader, dtype="float32")
+
+    if signed:
+        assert isinstance(sae, AbsTopKSAE)
+        assert sae.cfg.architecture() == "abstopk"
+    else:
+        assert isinstance(sae, TopKSAE)
+        assert not isinstance(sae, AbsTopKSAE)
+        assert sae.cfg.architecture() == "topk"
+    assert sae.cfg.k == k
+    assert not hasattr(sae.cfg, "signed")
+
+    x = torch.randn(64, d_in, generator=torch.Generator().manual_seed(1)) * 3
+    ref_acts, ref_out = _old_sparsify_reference(weights, x, k, signed=bool(signed))
+    torch.testing.assert_close(sae.encode(x), ref_acts)
+    torch.testing.assert_close(sae(x), ref_out)
+    if signed:
+        # the signed variant really does keep negative activations
+        assert (sae.encode(x) < 0).any()
+
+    # saving and reloading in SAELens format keeps the architecture
+    sae.save_model(tmp_path / "saved")
+    reloaded = SAE.load_from_disk(tmp_path / "saved")
+    assert type(reloaded) is type(sae)
+    torch.testing.assert_close(reloaded(x), sae(x))
+
+
+def test_handle_pre_6_0_config_signed_topk_uses_abstopk():
+    cfg_dict = {
+        "d_in": 6,
+        "d_sae": 24,
+        "activation_fn_str": "topk",
+        "activation_fn_kwargs": {"k": 3, "signed": True},
+    }
+    result = handle_pre_6_0_config(cfg_dict)
+    assert result["architecture"] == "abstopk"
+    assert result["k"] == 3
+    assert "signed" not in result
 
 
 def test_get_dictionary_learning_config_1_from_hf_andy():
