@@ -124,6 +124,26 @@ def get_eval_everything_config(
     )
 
 
+def _eval_positions(sae: SAE[Any], store: ActivationsStore | None = None) -> slice:
+    seqpos = sae.cfg.metadata.seqpos_slice or getattr(store, "seqpos_slice", None)
+    return slice(*(seqpos or (None,)))
+
+
+def _eval_mask(
+    tokens: torch.Tensor,
+    ignore_tokens: list[int] | None,
+    positions: slice = slice(None),
+) -> torch.Tensor:
+    if positions == slice(None):
+        mask = torch.ones_like(tokens, dtype=torch.bool)
+    else:
+        mask = torch.zeros_like(tokens, dtype=torch.bool)
+        mask[:, positions] = True
+    for token in ignore_tokens or []:
+        mask &= tokens != token
+    return mask
+
+
 @torch.no_grad()
 def run_evals(
     sae: SAE[Any],
@@ -135,6 +155,11 @@ def run_evals(
     exclude_special_tokens: Iterable[int] | bool = True,
     verbose: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Evaluate at the SAE's training positions, keeping the full model context.
+
+    Use metadata.seqpos_slice if set, otherwise the activation store's slice.
+    Token counts include selected positions before special-token filtering.
+    """
     if isinstance(sae, Transcoder):
         raise ValueError(
             "run_evals does not support transcoders. It compares the SAE's output "
@@ -173,6 +198,13 @@ def run_evals(
             "eval_config.n_eval_sparsity_variance_batches must be > 0 when "
             "compute_l2_norms, compute_sparsity_metrics, compute_variance_metrics, "
             "or compute_featurewise_density_statistics is True."
+        )
+
+    positions = _eval_positions(sae, activation_store)
+    context_size = len(range(activation_store.context_size)[positions])
+    if context_size == 0:
+        raise ValueError(
+            f"seqpos_slice {positions} results in an empty range for context_size={activation_store.context_size}."
         )
 
     # TODO: Come up with a cleaner long term strategy here for SAEs that do reshaping.
@@ -301,15 +333,11 @@ def run_evals(
             sae.turn_off_forward_pass_hook_z_reshaping()
 
     total_tokens_evaluated_eval_reconstruction = (
-        activation_store.context_size
-        * eval_config.n_eval_reconstruction_batches
-        * actual_batch_size
+        context_size * eval_config.n_eval_reconstruction_batches * actual_batch_size
     )
 
     total_tokens_evaluated_eval_sparsity_variance = (
-        activation_store.context_size
-        * eval_config.n_eval_sparsity_variance_batches
-        * actual_batch_size
+        context_size * eval_config.n_eval_sparsity_variance_batches * actual_batch_size
     )
 
     all_metrics["token_stats"] = {
@@ -362,8 +390,14 @@ def get_downstream_reconstruction_metrics(
     if verbose:
         batch_iter = tqdm(batch_iter, desc="Reconstruction Batches", leave=False)
 
+    positions = _eval_positions(sae, activation_store)
     for _ in batch_iter:
         batch_tokens = activation_store.get_batch_tokens(eval_batch_size_prompts)
+        mask = (
+            _eval_mask(batch_tokens, ignore_tokens, positions)
+            if ignore_tokens or positions != slice(None)
+            else None
+        )
         for metric_name, metric_value in get_recons_loss(
             sae,
             model,
@@ -373,20 +407,12 @@ def get_downstream_reconstruction_metrics(
             compute_ce_loss=compute_ce_loss,
             ignore_tokens=ignore_tokens,
             model_kwargs=model_kwargs,
+            positions=positions,
         ).items():
-            if ignore_tokens:
-                mask = torch.logical_not(
-                    torch.any(
-                        torch.stack(
-                            [batch_tokens == token for token in ignore_tokens], dim=0
-                        ),
-                        dim=0,
-                    )
-                )
-                if metric_value.shape[1] != mask.shape[1]:
-                    # ce loss will be missing the last value
-                    mask = mask[:, :-1]
-                metric_value = metric_value[mask]
+            if mask is not None:
+                # CE at i predicts token i+1, so only KL includes the final logit.
+                metric_mask = mask[:, : metric_value.shape[1]]
+                metric_value = metric_value[metric_mask.to(metric_value.device)]
 
             metrics_dict[metric_name].append(metric_value)
 
@@ -505,20 +531,11 @@ def get_sparsity_and_variance_metrics(
     if verbose:
         batch_iter = tqdm(batch_iter, desc="Sparsity and Variance Batches", leave=False)
 
+    positions = _eval_positions(sae, activation_store)
     for _ in batch_iter:
         batch_tokens = activation_store.get_batch_tokens(eval_batch_size_prompts)
 
-        if ignore_tokens:
-            mask = torch.logical_not(
-                torch.any(
-                    torch.stack(
-                        [batch_tokens == token for token in ignore_tokens], dim=0
-                    ),
-                    dim=0,
-                )
-            )
-        else:
-            mask = torch.ones_like(batch_tokens, dtype=torch.bool)
+        mask = _eval_mask(batch_tokens[:, positions], ignore_tokens)
         flattened_mask = mask.flatten()
 
         # get cache
@@ -539,6 +556,9 @@ def get_sparsity_and_variance_metrics(
             original_act = cache[hook_name].flatten(-2, -1)
         else:
             original_act = cache[hook_name]
+
+        # Slice before encoding so excluded positions cannot compete in BatchTopK.
+        original_act = original_act[:, positions]
 
         # normalise if necessary (necessary in training only, otherwise we should fold the scaling in)
         original_act_scaled = activation_scaler.scale(original_act)
@@ -707,7 +727,13 @@ def get_recons_loss(
     ignore_tokens: list[int] | None = None,
     model_kwargs: Mapping[str, Any] = {},
     hook_name: str | None = None,
+    *,
+    positions: slice | None = None,
 ) -> dict[str, Any]:
+    """Intervene only at eligible positions and return full per-token losses.
+
+    The caller selects the corresponding logits when averaging KL and CE.
+    """
     hook_name = hook_name or sae.cfg.metadata.hook_name
     head_index = sae.cfg.metadata.hook_head_index
 
@@ -718,15 +744,8 @@ def get_recons_loss(
         batch_tokens, return_type="both", loss_per_token=True, **model_kwargs
     )
 
-    if ignore_tokens:
-        mask = torch.logical_not(
-            torch.any(
-                torch.stack([batch_tokens == token for token in ignore_tokens], dim=0),
-                dim=0,
-            )
-        )
-    else:
-        mask = torch.ones_like(batch_tokens, dtype=torch.bool)
+    positions = positions or _eval_positions(sae)
+    mask = _eval_mask(batch_tokens, ignore_tokens, positions)
     # The replacement hook moves activations to sae.device for the SAE forward
     # pass; mask is consumed alongside those activations in torch.where, so it
     # must live on the same device.
@@ -740,7 +759,7 @@ def get_recons_loss(
         activations = activations.to(sae.device)
 
         # Handle rescaling if SAE expects it
-        scaled_activations = activation_scaler.scale(activations)
+        scaled_activations = activation_scaler.scale(activations[:, positions])
 
         # forward() rather than decode(encode()) so architectures that add terms
         # in forward() (e.g. TemporalSAE's predicted codes) are reconstructed fully
@@ -750,9 +769,14 @@ def get_recons_loss(
         # Unscale if activations were scaled prior to going into the SAE
         new_activations = activation_scaler.unscale(new_activations)
 
-        new_activations = torch.where(mask[..., None], new_activations, activations)
-
-        return new_activations.to(original_device)
+        new_activations = torch.where(
+            mask[:, positions, None], new_activations, activations[:, positions]
+        )
+        if positions == slice(None):
+            return new_activations.to(original_device)
+        result = activations.clone()
+        result[:, positions] = new_activations
+        return result.to(original_device)
 
     def all_head_replacement_hook(activations: torch.Tensor, hook: Any):
         return standard_replacement_hook(activations.flatten(-2, -1), hook).reshape(
