@@ -24,7 +24,7 @@ def test_HierarchyNode_with_children():
 def test_HierarchyNode_from_dict_rejects_unknown_keys():
     # a nested {parent: {child: {}}} dict used to load as an empty node
     with pytest.raises(ValueError, match="Unknown keys"):
-        HierarchyNode.from_dict({0: {1: {3: {}}, 2: {}}})
+        HierarchyNode.from_dict({0: {1: {3: {}}, 2: {}}})  # type: ignore
 
     with pytest.raises(ValueError, match="feature_idx"):
         HierarchyNode.from_dict({"feature_index": 0, "children": [{"feature_idx": 1}]})
