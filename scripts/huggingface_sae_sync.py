@@ -92,17 +92,17 @@ def get_hf_paths_for_sae(lookup: PretrainedSAELookup, sae_path: str) -> list[str
 api = HfApi()
 saes_directory = get_pretrained_saes_directory()
 
-# Group lookups by repo_id
-repo_id_to_lookups = defaultdict(list)
+# Group lookups by repo. A model repo and a dataset repo can share a repo_id
+repo_to_lookups = defaultdict(list)
 for _, lookup in saes_directory.items():
-    repo_id_to_lookups[lookup.repo_id].append(lookup)
+    repo_to_lookups[(lookup.repo_id, lookup.repo_type)].append(lookup)
 
 output = []
 
-# Process each unique repo_id
-for repo_id, lookups in repo_id_to_lookups.items():
+# Process each unique repo
+for (repo_id, repo_type), lookups in repo_to_lookups.items():
     # Get all files in the HuggingFace repo
-    huggingface_files = api.list_repo_files(repo_id)
+    huggingface_files = api.list_repo_files(repo_id, repo_type=repo_type)
 
     # Check if each sae_lens path exists in HuggingFace. We only report paths
     # missing from HuggingFace: listing HF files that sae_lens doesn't reference
