@@ -193,8 +193,11 @@ def _upload_model(
         SYNTHETIC_MODEL_CONFIG_FILENAME,
         SYNTHETIC_MODEL_WEIGHTS_FILENAME,
     ]
+    delete_patterns = None
     if (model_path / SYNTHETIC_MODEL_HIERARCHY_FILENAME).exists():
         allow_patterns.append(SYNTHETIC_MODEL_HIERARCHY_FILENAME)
+    else:
+        delete_patterns = [SYNTHETIC_MODEL_HIERARCHY_FILENAME]
 
     api.upload_folder(
         folder_path=model_path,
@@ -204,6 +207,7 @@ def _upload_model(
         repo_type="model",
         commit_message=commit_message,
         allow_patterns=allow_patterns,
+        delete_patterns=delete_patterns,
     )
 
 

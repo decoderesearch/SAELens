@@ -315,6 +315,29 @@ def test_synthetic_model_save_load_with_hierarchy():
         assert loaded.hierarchy == model.hierarchy
 
 
+def test_synthetic_model_overwrite_removes_previous_hierarchy(tmp_path: Path):
+    hierarchy = HierarchyConfig(
+        total_root_nodes=1,
+        branching_factor=2,
+        max_depth=1,
+        mutually_exclusive_portion=1.0,
+    )
+    SyntheticModel(
+        SyntheticModelConfig(num_features=3, hidden_dim=2, hierarchy=hierarchy)
+    ).save(tmp_path)
+
+    cfg = SyntheticModelConfig(
+        num_features=3,
+        hidden_dim=2,
+        firing_probability=ConstantFiringProbabilityConfig(probability=1.0),
+    )
+    SyntheticModel(cfg).save(tmp_path)
+
+    loaded = SyntheticModel.load_from_disk(tmp_path)
+    _, features = loaded.sample_with_features(1)
+    torch.testing.assert_close(features, torch.ones(1, 3))
+
+
 def test_synthetic_model_save_load_with_correlation():
     cfg = SyntheticModelConfig(
         num_features=32,

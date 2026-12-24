@@ -213,6 +213,7 @@ def test_upload_synthetic_model_with_path(
     mock_api.upload_folder.assert_called_once()
     call_kwargs = mock_api.upload_folder.call_args.kwargs
     assert call_kwargs["path_in_repo"] == "subfolder"
+    assert call_kwargs.get("delete_patterns") == ["hierarchy.json"]
 
     # README should not be uploaded since it already exists
     mock_api.upload_file.assert_not_called()
