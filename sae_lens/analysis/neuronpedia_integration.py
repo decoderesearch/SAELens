@@ -56,13 +56,16 @@ def get_neuronpedia_quick_list(
         )
     assert sae_id is not None
 
+    # Neuronpedia has its own model names, e.g. llama3.1-8b for meta-llama/Llama-3.1-8B
+    model_id, layer = sae_id.split("/")[:2]
+
     url = NEURONPEDIA_DOMAIN + "/quick-list/"
     name = urllib.parse.quote(name)
     url = url + "?name=" + name
     list_feature = [
         {
-            "modelId": sae.cfg.metadata.model_name,
-            "layer": sae_id.split("/")[1],
+            "modelId": model_id,
+            "layer": layer,
             "index": str(feature),
         }
         for feature in features
