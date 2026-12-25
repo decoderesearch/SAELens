@@ -1,7 +1,9 @@
+from fnmatch import fnmatchcase
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from huggingface_hub import CommitOperationAdd, CommitOperationDelete, HfApi
 from huggingface_hub.utils import EntryNotFoundError, RepositoryNotFoundError
 
 import sae_lens.synthetic.upload_synthetic_model as upload_module
@@ -14,6 +16,7 @@ from sae_lens.synthetic import (
 )
 from sae_lens.synthetic.upload_synthetic_model import (
     SYNTHETIC_MODEL_CONFIG_FILENAME,
+    SYNTHETIC_MODEL_WEIGHTS_FILENAME,
     _create_default_readme,
     _get_hierarchy_max_depth,
     _repo_file_exists,
@@ -169,11 +172,13 @@ def test_upload_synthetic_model_calls_api(monkeypatch: pytest.MonkeyPatch) -> No
     # Verify create_repo was called
     mock_create_repo.assert_called_once_with("test/repo", private=False)
 
-    # Verify upload_folder was called
-    mock_api.upload_folder.assert_called_once()
-    call_kwargs = mock_api.upload_folder.call_args.kwargs
+    mock_api.create_commit.assert_called_once()
+    call_kwargs = mock_api.create_commit.call_args.kwargs
     assert call_kwargs["repo_id"] == "test/repo"
-    assert call_kwargs["path_in_repo"] == "."
+    assert {op.path_in_repo for op in call_kwargs["operations"]} == {
+        SYNTHETIC_MODEL_CONFIG_FILENAME,
+        SYNTHETIC_MODEL_WEIGHTS_FILENAME,
+    }
 
     # Verify upload_file was called for README
     mock_api.upload_file.assert_called_once()
@@ -209,14 +214,91 @@ def test_upload_synthetic_model_with_path(
         add_default_readme=True,
     )
 
-    # Verify upload_folder was called with correct path
-    mock_api.upload_folder.assert_called_once()
-    call_kwargs = mock_api.upload_folder.call_args.kwargs
-    assert call_kwargs["path_in_repo"] == "subfolder"
-    assert call_kwargs.get("delete_patterns") == ["hierarchy.json"]
+    mock_api.create_commit.assert_called_once()
+    operations = mock_api.create_commit.call_args.kwargs["operations"]
+    assert {op.path_in_repo for op in operations} == {
+        f"subfolder/{SYNTHETIC_MODEL_CONFIG_FILENAME}",
+        f"subfolder/{SYNTHETIC_MODEL_WEIGHTS_FILENAME}",
+    }
 
     # README should not be uploaded since it already exists
     mock_api.upload_file.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("hf_path", "prefix", "has_stale_file", "revision"),
+    [
+        pytest.param("sub", "sub/", True, "example", id="case-sensitive"),
+        pytest.param("./sub/", "sub/", True, "main", id="normalized-path"),
+        pytest.param(None, "", False, "example", id="absent"),
+        pytest.param("sub", "sub/", True, "", id="empty-revision"),
+    ],
+)
+def test_flat_upload_removes_only_exact_hierarchy(
+    monkeypatch: pytest.MonkeyPatch,
+    hf_path: str | None,
+    prefix: str,
+    has_stale_file: bool,
+    revision: str,
+) -> None:
+    target = f"{prefix}hierarchy.json"
+    remote_files = [
+        f"{prefix}Hierarchy.json",
+        f"{prefix}nested/hierarchy.json",
+        "other/hierarchy.json",
+    ]
+    if has_stale_file:
+        remote_files.append(target)
+    list_repo_files = MagicMock(return_value=remote_files)
+    create_commit = MagicMock()
+    api = HfApi()
+    monkeypatch.setattr(api, "repo_info", MagicMock())
+    monkeypatch.setattr(api, "list_repo_files", list_repo_files)
+    monkeypatch.setattr(api, "create_commit", create_commit)
+    monkeypatch.setattr(upload_module, "HfApi", lambda: api)
+    monkeypatch.setattr(
+        "huggingface_hub.constants.HF_HUB_DISABLE_XET", True, raising=False
+    )
+
+    # Reproduce older Hub glob matching on Windows on any platform.
+    def match_case_insensitively(path: str, pattern: str) -> bool:
+        return fnmatchcase(path.lower(), pattern.lower())
+
+    monkeypatch.setattr(
+        "huggingface_hub.utils._paths.fnmatch", match_case_insensitively, raising=False
+    )
+    monkeypatch.setattr(
+        "huggingface_hub.utils._paths.fnmatchcase",
+        match_case_insensitively,
+        raising=False,
+    )
+
+    model = SyntheticModel(SyntheticModelConfig(num_features=4, hidden_dim=2))
+    upload_synthetic_model_to_huggingface(
+        model, "test/repo", hf_path, hf_revision=revision, add_default_readme=False
+    )
+
+    create_commit.assert_called_once()
+    commit = create_commit.call_args.kwargs
+    assert commit["repo_id"] == "test/repo"
+    assert commit["repo_type"] == "model"
+    assert commit["revision"] == revision
+    assert {
+        op.path_in_repo
+        for op in commit["operations"]
+        if isinstance(op, CommitOperationAdd)
+    } == {
+        f"{prefix}{SYNTHETIC_MODEL_CONFIG_FILENAME}",
+        f"{prefix}{SYNTHETIC_MODEL_WEIGHTS_FILENAME}",
+    }
+    assert [
+        op.path_in_repo
+        for op in commit["operations"]
+        if isinstance(op, CommitOperationDelete)
+    ] == ([target] if has_stale_file else [])
+    list_repo_files.assert_called_once_with(
+        repo_id="test/repo", repo_type="model", revision=revision or None
+    )
 
 
 def test_upload_synthetic_model_skip_readme(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -238,8 +320,7 @@ def test_upload_synthetic_model_skip_readme(monkeypatch: pytest.MonkeyPatch) -> 
         add_default_readme=False,
     )
 
-    # Verify upload_folder was called
-    mock_api.upload_folder.assert_called_once()
+    mock_api.create_commit.assert_called_once()
 
     # README should not be uploaded
     mock_api.upload_file.assert_not_called()
@@ -314,10 +395,12 @@ def test_upload_with_string_path_to_saved_model(
         add_default_readme=False,
     )
 
-    # Verify upload_folder was called
-    mock_api.upload_folder.assert_called_once()
-    call_kwargs = mock_api.upload_folder.call_args.kwargs
-    assert Path(call_kwargs["folder_path"]) == save_path
+    mock_api.create_commit.assert_called_once()
+    operations = mock_api.create_commit.call_args.kwargs["operations"]
+    assert {Path(op.path_or_fileobj) for op in operations} == {
+        save_path / SYNTHETIC_MODEL_CONFIG_FILENAME,
+        save_path / SYNTHETIC_MODEL_WEIGHTS_FILENAME,
+    }
 
 
 def test_validate_model_path_raises_for_missing_config(tmp_path: Path) -> None:
