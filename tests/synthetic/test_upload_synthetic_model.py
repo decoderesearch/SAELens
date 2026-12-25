@@ -225,6 +225,35 @@ def test_upload_synthetic_model_with_path(
     mock_api.upload_file.assert_not_called()
 
 
+def test_upload_synthetic_model_with_hierarchy(monkeypatch: pytest.MonkeyPatch) -> None:
+    model = SyntheticModel(
+        SyntheticModelConfig(
+            num_features=6,
+            hidden_dim=3,
+            hierarchy=HierarchyConfig(
+                total_root_nodes=2, branching_factor=2, max_depth=1
+            ),
+        )
+    )
+    hierarchy_path = "subfolder/hierarchy.json"
+    mock_api = MagicMock()
+    mock_api.list_repo_files.return_value = [hierarchy_path]
+    monkeypatch.setattr(upload_module, "HfApi", lambda: mock_api)
+
+    upload_synthetic_model_to_huggingface(
+        model, "test/repo", hf_path="subfolder", add_default_readme=False
+    )
+
+    mock_api.create_commit.assert_called_once()
+    operations = mock_api.create_commit.call_args.kwargs["operations"]
+    assert all(isinstance(op, CommitOperationAdd) for op in operations)
+    assert {op.path_in_repo for op in operations} == {
+        f"subfolder/{SYNTHETIC_MODEL_CONFIG_FILENAME}",
+        f"subfolder/{SYNTHETIC_MODEL_WEIGHTS_FILENAME}",
+        hierarchy_path,
+    }
+
+
 @pytest.mark.parametrize(
     ("hf_path", "prefix", "has_stale_file", "revision"),
     [
