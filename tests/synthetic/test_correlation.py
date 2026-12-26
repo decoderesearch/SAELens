@@ -214,6 +214,20 @@ class TestGenerateRandomCorrelationMatrix:
         result = generate_random_correlation_matrix(num_features=0)
         assert result.shape == (0, 0)
 
+    @pytest.mark.parametrize("num_features", [64, 256, 512])
+    def test_result_is_usable_with_many_features(self, num_features: int):
+        # Almost half of the eigenvalues are clamped at these sizes, and in float32
+        # a floor of 1e-6 is lost when the matrix is rebuilt
+        matrix = generate_random_correlation_matrix(num_features, seed=0)
+
+        _, info = torch.linalg.cholesky_ex(matrix)
+        assert info == 0
+        torch.testing.assert_close(torch.diag(matrix), torch.ones(num_features))
+        generator = ActivationGenerator(
+            num_features, firing_probabilities=0.1, correlation_matrix=matrix
+        )
+        assert generator.sample(8).shape == (8, num_features)
+
 
 class TestGenerateRandomCorrelationMatrixStatistics:
     def test_higher_positive_ratio_produces_more_positive_correlations(self):
