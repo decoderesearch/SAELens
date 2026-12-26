@@ -623,6 +623,10 @@ def _apply_parent_deactivation_coo(
     )
 
 
+# torch.rand draws float32 values with 24 random bits
+_ME_SCORE_SCALE = 1 << 24
+
+
 def _apply_me_coo(
     sparse_tensor: torch.Tensor,
     group_indices: torch.Tensor,
@@ -740,8 +744,12 @@ def _apply_me_coo(
 
     # Vectorized winner selection using sorting
     # Sort entries by (group_idx, -random_score) so highest score comes first per group
-    # Use group * 2 - score to sort by group ascending, then score descending
-    sort_keys = conflict_dense_idx.float() * 2.0 - conflict_random_scores
+    # The key is an int64 with the group in the high bits and the score in the low
+    # 24 bits, so it sorts by group ascending, then score descending. A float32 key
+    # (group * 2 - score) rounds the score away as the group index grows, and the
+    # ties that leaves go to the sibling with the lowest feature index.
+    score_bits = (conflict_random_scores * _ME_SCORE_SCALE).long()
+    sort_keys = conflict_dense_idx * _ME_SCORE_SCALE - score_bits
     sorted_order = sort_keys.argsort()
     sorted_dense_idx = conflict_dense_idx[sorted_order]
 
