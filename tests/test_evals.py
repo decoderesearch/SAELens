@@ -988,6 +988,195 @@ def test_multiple_evals_loads_the_model_class_available_in_transformer_lens(
     }
 
 
+@patch("sae_lens.evals.run_evals")
+@patch("sae_lens.evals.ActivationsStore", MagicMock())
+@patch("sae_lens.evals.load_model")
+@patch("sae_lens.evals.SAE")
+@patch("sae_lens.evals.get_saes_from_regex")
+def test_multiple_evals_passes_tl_base_model_name_to_load_model(
+    mock_get_saes_from_regex: MagicMock,
+    mock_sae: MagicMock,
+    mock_load_model: MagicMock,
+    mock_run_evals: MagicMock,
+    tmp_path: Path,
+):
+    mock_get_saes_from_regex.return_value = [("release1", "sae1", 0.8, 10)]
+    metadata = mock_sae.from_pretrained.return_value.cfg.metadata
+    metadata.model_name = "deepseek-ai/DeepSeek-R1-Distill-Llama-8B"
+    metadata.tl_base_model_name = "meta-llama/Llama-3.1-8B"
+    metadata.model_from_pretrained_kwargs = {}
+    mock_run_evals.return_value = ({}, {})
+
+    multiple_evals(
+        sae_regex_pattern="release1",
+        sae_block_pattern="sae1",
+        n_eval_reconstruction_batches=1,
+        n_eval_sparsity_variance_batches=1,
+        datasets=["dataset1"],
+        output_dir=str(tmp_path),
+    )
+
+    mock_load_model.assert_called_once()
+    args, kwargs = mock_load_model.call_args
+    assert args[1] == "deepseek-ai/DeepSeek-R1-Distill-Llama-8B"
+    assert kwargs["tl_base_model_name"] == "meta-llama/Llama-3.1-8B"
+
+
+@patch("sae_lens.evals.run_evals")
+@patch("sae_lens.evals.ActivationsStore", MagicMock())
+@patch("sae_lens.evals.load_model")
+@patch("sae_lens.evals.SAE")
+@patch("sae_lens.evals.get_saes_from_regex")
+def test_multiple_evals_reloads_model_when_tl_base_model_name_differs(
+    mock_get_saes_from_regex: MagicMock,
+    mock_sae: MagicMock,
+    mock_load_model: MagicMock,
+    mock_run_evals: MagicMock,
+    tmp_path: Path,
+):
+    mock_get_saes_from_regex.return_value = [
+        ("release1", "sae1", 0.8, 10),
+        ("release2", "sae2", 0.8, 10),
+        ("release3", "sae3", 0.8, 10),
+    ]
+    sae1 = MagicMock()
+    sae1.cfg.metadata = SAEMetadata(
+        model_name="custom/model",
+        tl_base_model_name="base-a",
+        model_from_pretrained_kwargs={},
+    )
+    sae2 = MagicMock()
+    sae2.cfg.metadata = SAEMetadata(
+        model_name="custom/model",
+        tl_base_model_name="base-b",
+        model_from_pretrained_kwargs={},
+    )
+    sae3 = MagicMock()
+    sae3.cfg.metadata = SAEMetadata(
+        model_name="custom/model",
+        tl_base_model_name="base-b",
+        model_from_pretrained_kwargs={},
+    )
+    mock_sae.from_pretrained.side_effect = [sae1, sae2, sae3]
+    mock_run_evals.return_value = ({}, {})
+
+    multiple_evals(
+        sae_regex_pattern="release.*",
+        sae_block_pattern="sae.*",
+        n_eval_reconstruction_batches=1,
+        n_eval_sparsity_variance_batches=1,
+        datasets=["dataset1"],
+        output_dir=str(tmp_path),
+    )
+
+    assert mock_load_model.call_count == 2
+    assert mock_load_model.call_args_list[0].kwargs["tl_base_model_name"] == "base-a"
+    assert mock_load_model.call_args_list[1].kwargs["tl_base_model_name"] == "base-b"
+
+
+@patch("sae_lens.evals.load_model")
+@patch("sae_lens.evals.SAE")
+@patch("sae_lens.evals.get_saes_from_regex")
+def test_multiple_evals_skips_loading_when_model_name_is_none(
+    mock_get_saes_from_regex: MagicMock,
+    mock_sae: MagicMock,
+    mock_load_model: MagicMock,
+    tmp_path: Path,
+):
+    mock_get_saes_from_regex.return_value = [("release1", "sae1", 0.8, 10)]
+    mock_sae.from_pretrained.return_value.cfg.metadata = SAEMetadata(
+        model_name=None,
+        tl_base_model_name="meta-llama/Llama-3.1-8B",
+        model_from_pretrained_kwargs={},
+    )
+
+    with pytest.raises(AssertionError):
+        multiple_evals(
+            sae_regex_pattern="release1",
+            sae_block_pattern="sae1",
+            n_eval_reconstruction_batches=1,
+            n_eval_sparsity_variance_batches=1,
+            datasets=["dataset1"],
+            output_dir=str(tmp_path),
+        )
+
+    mock_load_model.assert_not_called()
+
+
+@patch("sae_lens.evals.run_evals")
+@patch("sae_lens.evals.ActivationsStore", MagicMock())
+@patch("sae_lens.evals.load_model")
+@patch("sae_lens.evals.SAE")
+@patch("sae_lens.evals.get_saes_from_regex")
+def test_multiple_evals_omits_tl_base_model_name_when_none(
+    mock_get_saes_from_regex: MagicMock,
+    mock_sae: MagicMock,
+    mock_load_model: MagicMock,
+    mock_run_evals: MagicMock,
+    tmp_path: Path,
+):
+    mock_get_saes_from_regex.return_value = [("release1", "sae1", 0.8, 10)]
+    mock_sae.from_pretrained.return_value.cfg.metadata = SAEMetadata(
+        model_name="gpt2",
+        tl_base_model_name=None,
+        model_from_pretrained_kwargs={"n_ctx": 64},
+    )
+    mock_run_evals.return_value = ({}, {})
+
+    multiple_evals(
+        sae_regex_pattern="release1",
+        sae_block_pattern="sae1",
+        n_eval_reconstruction_batches=1,
+        n_eval_sparsity_variance_batches=1,
+        datasets=["dataset1"],
+        output_dir=str(tmp_path),
+    )
+
+    mock_load_model.assert_called_once()
+    assert "tl_base_model_name" not in mock_load_model.call_args.kwargs
+    assert set(mock_load_model.call_args.kwargs) == {
+        "device",
+        "model_from_pretrained_kwargs",
+    }
+
+
+@patch("sae_lens.evals.run_evals")
+@patch("sae_lens.evals.ActivationsStore", MagicMock())
+@patch("sae_lens.evals.load_model")
+@patch("sae_lens.evals.SAE")
+@patch("sae_lens.evals.get_saes_from_regex")
+def test_multiple_evals_omits_tl_base_model_name_when_empty_string(
+    mock_get_saes_from_regex: MagicMock,
+    mock_sae: MagicMock,
+    mock_load_model: MagicMock,
+    mock_run_evals: MagicMock,
+    tmp_path: Path,
+):
+    mock_get_saes_from_regex.return_value = [("release1", "sae1", 0.8, 10)]
+    mock_sae.from_pretrained.return_value.cfg.metadata = SAEMetadata(
+        model_name="gpt2",
+        tl_base_model_name="",
+        model_from_pretrained_kwargs={"n_ctx": 64},
+    )
+    mock_run_evals.return_value = ({}, {})
+
+    multiple_evals(
+        sae_regex_pattern="release1",
+        sae_block_pattern="sae1",
+        n_eval_reconstruction_batches=1,
+        n_eval_sparsity_variance_batches=1,
+        datasets=["dataset1"],
+        output_dir=str(tmp_path),
+    )
+
+    mock_load_model.assert_called_once()
+    assert "tl_base_model_name" not in mock_load_model.call_args.kwargs
+    assert set(mock_load_model.call_args.kwargs) == {
+        "device",
+        "model_from_pretrained_kwargs",
+    }
+
+
 def test_process_results(tmp_path: Path):
     eval_results = [
         {

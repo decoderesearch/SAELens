@@ -48,6 +48,7 @@ LLM_METADATA_KEYS = {
     "hook_head_index_out",
     "hf_hook_name",
     "hf_hook_name_out",
+    "tl_base_model_name",
 }
 
 
@@ -1029,6 +1030,7 @@ def get_deepseek_r1_config_from_hf(
         "dtype": "bfloat16",
         "context_size": 1024,
         "model_name": "deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
+        "tl_base_model_name": "meta-llama/Llama-3.1-8B",
         "hook_name": f"blocks.{layer}.hook_resid_post",
         "hook_head_index": None,
         "prepend_bos": True,
@@ -1304,7 +1306,10 @@ def get_llama_scope_r1_distill_config_from_hf(
         huggingface_cfg_dict = json.load(f)
 
     # Model specific parameters
-    model_name, d_in = "meta-llama/Llama-3.1-8B", huggingface_cfg_dict["d_model"]
+    model_name, d_in = (
+        "deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
+        huggingface_cfg_dict["d_model"],
+    )
 
     return {
         "architecture": "jumprelu",
@@ -1313,6 +1318,7 @@ def get_llama_scope_r1_distill_config_from_hf(
         "dtype": "float32",
         "device": device,
         "model_name": model_name,
+        "tl_base_model_name": "meta-llama/Llama-3.1-8B",
         "hook_name": huggingface_cfg_dict["hook_point_in"],
         "hook_head_index": None,
         "activation_fn": "relu",

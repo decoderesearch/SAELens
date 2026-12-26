@@ -1,9 +1,11 @@
 import sys
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 import pytest
 import torch
+import transformers
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from sae_lens.analysis.compat import has_hooked_transformer
@@ -637,3 +639,319 @@ def test_proxy_early_stop_accepts_cache_name_filters(filter_kind: str) -> None:
     torch.testing.assert_close(result, tokens)
     torch.testing.assert_close(cache["hidden"], tokens)
     assert visited == [True]
+
+
+@pytest.mark.parametrize(
+    ("transformers_version", "expected_dtype_key"),
+    [
+        ("4.55.0", "torch_dtype"),
+        ("4.56.0", "dtype"),
+        ("5.0.0", "dtype"),
+    ],
+)
+def test_load_model_hooked_transformer_with_tl_base_model_name_loads_custom_hf_model(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    transformers_version: str,
+    expected_dtype_key: str,
+):
+    fake_hf_model = MagicMock(name="hf_model")
+    fake_tokenizer = MagicMock(name="tokenizer")
+    fake_tl_model = MagicMock(name="tl_model")
+    fake_tl_cls = MagicMock(name="HookedTransformer")
+    fake_tl_cls.from_pretrained_no_processing.return_value = fake_tl_model
+
+    hf_model_calls: list[tuple[str, dict[str, Any]]] = []
+    tokenizer_calls: list[tuple[str, dict[str, Any]]] = []
+
+    def fake_model_from_pretrained(model_id: str, **kwargs: Any) -> MagicMock:
+        hf_model_calls.append((model_id, kwargs))
+        return fake_hf_model
+
+    def fake_tok_from_pretrained(model_id: str, **kwargs: Any) -> MagicMock:
+        tokenizer_calls.append((model_id, kwargs))
+        return fake_tokenizer
+
+    monkeypatch.setattr("sae_lens.load_model.HookedTransformer", fake_tl_cls)
+    monkeypatch.setattr(
+        "sae_lens.load_model.AutoModelForCausalLM.from_pretrained",
+        fake_model_from_pretrained,
+    )
+    monkeypatch.setattr(
+        "sae_lens.load_model.AutoTokenizer.from_pretrained",
+        fake_tok_from_pretrained,
+    )
+    monkeypatch.setattr(transformers, "__version__", transformers_version)
+
+    caller_kwargs: dict[str, Any] = {
+        "center_writing_weights": False,
+        "dtype": "bfloat16",
+        "trust_remote_code": True,
+        "revision": "main",
+        "token": "hf_test_token",
+        "cache_dir": str(tmp_path / "cache"),
+        "local_files_only": True,
+        "subfolder": "weights",
+        "device_map": "auto",
+        "max_memory": {0: "10GiB"},
+        "offload_folder": str(tmp_path / "offload"),
+    }
+    caller_kwargs_snapshot = dict(caller_kwargs)
+
+    result = load_model(
+        model_class_name="HookedTransformer",
+        model_name="deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
+        device="cpu",
+        model_from_pretrained_kwargs=caller_kwargs,
+        tl_base_model_name="meta-llama/Llama-3.1-8B",
+    )
+
+    assert result is fake_tl_model
+    assert caller_kwargs == caller_kwargs_snapshot
+
+    assert len(hf_model_calls) == 1
+    hf_id, hf_kwargs = hf_model_calls[0]
+    assert hf_id == "deepseek-ai/DeepSeek-R1-Distill-Llama-8B"
+    assert hf_kwargs == {
+        "trust_remote_code": True,
+        "revision": "main",
+        "token": "hf_test_token",
+        "cache_dir": str(tmp_path / "cache"),
+        "local_files_only": True,
+        "subfolder": "weights",
+        "device_map": "auto",
+        "max_memory": {0: "10GiB"},
+        "offload_folder": str(tmp_path / "offload"),
+        expected_dtype_key: torch.bfloat16,
+    }
+
+    assert len(tokenizer_calls) == 1
+    tok_id, tok_kwargs = tokenizer_calls[0]
+    assert tok_id == "deepseek-ai/DeepSeek-R1-Distill-Llama-8B"
+    assert tok_kwargs == {
+        "trust_remote_code": True,
+        "revision": "main",
+        "token": "hf_test_token",
+        "cache_dir": str(tmp_path / "cache"),
+        "local_files_only": True,
+        "subfolder": "weights",
+    }
+
+    fake_tl_cls.from_pretrained_no_processing.assert_called_once_with(
+        model_name="meta-llama/Llama-3.1-8B",
+        device="cpu",
+        center_writing_weights=False,
+        dtype="bfloat16",
+        hf_model=fake_hf_model,
+        tokenizer=fake_tokenizer,
+    )
+
+
+def test_load_model_hooked_transformer_pops_torch_dtype_for_hf_model(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    fake_hf_model = MagicMock(name="hf_model")
+    fake_tokenizer = MagicMock(name="tokenizer")
+    fake_tl_cls = MagicMock(name="HookedTransformer")
+    hf_model_calls: list[dict[str, Any]] = []
+
+    def fake_model_from_pretrained(_model_id: str, **kwargs: Any) -> MagicMock:
+        hf_model_calls.append(kwargs)
+        return fake_hf_model
+
+    monkeypatch.setattr("sae_lens.load_model.HookedTransformer", fake_tl_cls)
+    monkeypatch.setattr(
+        "sae_lens.load_model.AutoModelForCausalLM.from_pretrained",
+        fake_model_from_pretrained,
+    )
+    monkeypatch.setattr(
+        "sae_lens.load_model.AutoTokenizer.from_pretrained",
+        lambda *_args, **_kwargs: fake_tokenizer,
+    )
+    monkeypatch.setattr(transformers, "__version__", "4.56.0")
+
+    load_model(
+        model_class_name="HookedTransformer",
+        model_name="deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
+        device="cpu",
+        model_from_pretrained_kwargs={"torch_dtype": torch.float16},
+        tl_base_model_name="meta-llama/Llama-3.1-8B",
+    )
+
+    assert hf_model_calls == [{"dtype": torch.float16}]
+    fake_tl_cls.from_pretrained_no_processing.assert_called_once_with(
+        model_name="meta-llama/Llama-3.1-8B",
+        device="cpu",
+        hf_model=fake_hf_model,
+        tokenizer=fake_tokenizer,
+    )
+
+
+def test_load_model_hooked_transformer_resolves_string_hf_model(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    fake_hf_model = MagicMock(name="hf_model")
+    fake_tokenizer = MagicMock(name="tokenizer")
+    fake_tl_model = MagicMock(name="tl_model")
+    fake_tl_cls = MagicMock(name="HookedTransformer")
+    fake_tl_cls.from_pretrained_no_processing.return_value = fake_tl_model
+
+    loaded_model_ids: list[str] = []
+    loaded_tok_ids: list[str] = []
+
+    def fake_model_from_pretrained(model_id: str, **_kwargs: Any) -> MagicMock:
+        loaded_model_ids.append(model_id)
+        return fake_hf_model
+
+    def fake_tok_from_pretrained(model_id: str, **_kwargs: Any) -> MagicMock:
+        loaded_tok_ids.append(model_id)
+        return fake_tokenizer
+
+    monkeypatch.setattr("sae_lens.load_model.HookedTransformer", fake_tl_cls)
+    monkeypatch.setattr(
+        "sae_lens.load_model.AutoModelForCausalLM.from_pretrained",
+        fake_model_from_pretrained,
+    )
+    monkeypatch.setattr(
+        "sae_lens.load_model.AutoTokenizer.from_pretrained",
+        fake_tok_from_pretrained,
+    )
+
+    result = load_model(
+        model_class_name="HookedTransformer",
+        model_name="meta-llama/Llama-3.1-8B",
+        device="cpu",
+        model_from_pretrained_kwargs={"hf_model": "custom/hf-model"},
+    )
+
+    assert result is fake_tl_model
+    assert loaded_model_ids == ["custom/hf-model"]
+    assert loaded_tok_ids == ["custom/hf-model"]
+    fake_tl_cls.from_pretrained_no_processing.assert_called_once_with(
+        model_name="meta-llama/Llama-3.1-8B",
+        device="cpu",
+        hf_model=fake_hf_model,
+        tokenizer=fake_tokenizer,
+    )
+
+
+def test_load_model_hooked_transformer_preserves_preloaded_hf_model_and_tokenizer(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    preloaded_model = MagicMock(name="preloaded_model")
+    preloaded_tok = MagicMock(name="preloaded_tok")
+    fake_tl_model = MagicMock(name="tl_model")
+    fake_tl_cls = MagicMock(name="HookedTransformer")
+    fake_tl_cls.from_pretrained_no_processing.return_value = fake_tl_model
+
+    def fail_if_called(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("Should not re-download preloaded model or tokenizer")
+
+    monkeypatch.setattr("sae_lens.load_model.HookedTransformer", fake_tl_cls)
+    monkeypatch.setattr(
+        "sae_lens.load_model.AutoModelForCausalLM.from_pretrained", fail_if_called
+    )
+    monkeypatch.setattr(
+        "sae_lens.load_model.AutoTokenizer.from_pretrained", fail_if_called
+    )
+
+    result = load_model(
+        model_class_name="HookedTransformer",
+        model_name="deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
+        device="cpu",
+        model_from_pretrained_kwargs={
+            "hf_model": preloaded_model,
+            "tokenizer": preloaded_tok,
+            "device_map": "auto",
+        },
+        tl_base_model_name="meta-llama/Llama-3.1-8B",
+    )
+
+    assert result is fake_tl_model
+    fake_tl_cls.from_pretrained_no_processing.assert_called_once_with(
+        model_name="meta-llama/Llama-3.1-8B",
+        device="cpu",
+        hf_model=preloaded_model,
+        tokenizer=preloaded_tok,
+    )
+
+
+def test_load_model_transformer_bridge_ignores_tl_base_model_name(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    fake_bridge = MagicMock(name="bridge")
+    boot_calls: list[tuple[str, dict[str, Any]]] = []
+
+    def fake_boot(model_name: str, **kwargs: Any) -> MagicMock:
+        boot_calls.append((model_name, kwargs))
+        return fake_bridge
+
+    monkeypatch.setattr("sae_lens.load_model.boot_transformer_bridge", fake_boot)
+
+    result = load_model(
+        model_class_name="TransformerBridge",
+        model_name="deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
+        device="cpu",
+        tl_base_model_name="meta-llama/Llama-3.1-8B",
+    )
+
+    assert result is fake_bridge
+    assert boot_calls == [
+        ("deepseek-ai/DeepSeek-R1-Distill-Llama-8B", {"device": "cpu"})
+    ]
+
+
+def test_load_model_hooked_transformer_treats_empty_tl_base_model_name_as_none(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    fake_tl_model = MagicMock(name="tl_model")
+    fake_tl_cls = MagicMock(name="HookedTransformer")
+    fake_tl_cls.from_pretrained_no_processing.return_value = fake_tl_model
+
+    def fail_if_called(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError(
+            "Should not load custom HF model for empty tl_base_model_name"
+        )
+
+    monkeypatch.setattr("sae_lens.load_model.HookedTransformer", fake_tl_cls)
+    monkeypatch.setattr(
+        "sae_lens.load_model.AutoModelForCausalLM.from_pretrained", fail_if_called
+    )
+    monkeypatch.setattr(
+        "sae_lens.load_model.AutoTokenizer.from_pretrained", fail_if_called
+    )
+
+    result = load_model(
+        model_class_name="HookedTransformer",
+        model_name="meta-llama/Llama-3.1-8B",
+        device="cpu",
+        tl_base_model_name="",
+    )
+
+    assert result is fake_tl_model
+    fake_tl_cls.from_pretrained_no_processing.assert_called_once_with(
+        model_name="meta-llama/Llama-3.1-8B",
+        device="cpu",
+    )
+
+
+def test_load_model_hooked_transformer_rejects_empty_string_hf_model(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    fake_tl_cls = MagicMock(name="HookedTransformer")
+
+    def fail_if_called(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("Should not call from_pretrained for empty hf_model")
+
+    monkeypatch.setattr("sae_lens.load_model.HookedTransformer", fake_tl_cls)
+    monkeypatch.setattr(
+        "sae_lens.load_model.AutoModelForCausalLM.from_pretrained", fail_if_called
+    )
+
+    with pytest.raises(ValueError, match="hf_model cannot be an empty string"):
+        load_model(
+            model_class_name="HookedTransformer",
+            model_name="meta-llama/Llama-3.1-8B",
+            device="cpu",
+            model_from_pretrained_kwargs={"hf_model": ""},
+        )
