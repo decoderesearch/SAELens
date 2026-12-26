@@ -9,9 +9,13 @@ from transformer_lens.hook_points import HookPoint  # Hooking utilities
 from transformer_lens.HookedTransformer import HookedTransformer
 
 from sae_lens import logger
-from sae_lens.analysis.sae_wrapper import _SAEWrapper, get_deep_attr, set_deep_attr
+from sae_lens.analysis.sae_wrapper import (
+    _SAEWrapper,
+    get_deep_attr,
+    set_deep_attr,
+    token_masks,
+)
 from sae_lens.saes.sae import SAE
-from sae_lens.util import get_special_token_ids
 
 SingleLoss = torch.Tensor  # Type alias for a single element tensor
 LossPerToken = torch.Tensor
@@ -101,6 +105,12 @@ class HookedSAETransformer(HookedTransformer):
             logger.warning(f"No hook found for output {output_hook}. Skipping.")
             return
 
+        # Fully detach whatever is attached under this hook name before replacing it.
+        # A transcoder sits at its output hook, so overwriting only its
+        # _acts_to_saes entry would leave it spliced into the model.
+        if input_hook in self._acts_to_saes:
+            self._reset_sae(input_hook)
+
         # Always use wrapper - it handles both SAEs and transcoders uniformly
         # If use_error_term not specified, respect SAE's existing setting
         effective_use_error_term = (
@@ -122,11 +132,6 @@ class HookedSAETransformer(HookedTransformer):
                     is_permanent=True,
                 )
             self._transcoder_output_hooks[input_hook] = output_hook
-
-        # Attaching an SAE renames its hook points to their paths in this model. An
-        # SAE already attached here is being replaced, so give it its own names back.
-        if input_hook in self._acts_to_saes:
-            self._acts_to_saes[input_hook].sae.setup()
 
         # Store wrapper in _acts_to_saes and at output hook
         self._acts_to_saes[input_hook] = wrapper
@@ -198,60 +203,11 @@ class HookedSAETransformer(HookedTransformer):
 
         self.setup()
 
-    def _compute_exclusion_mask(
-        self,
-        tokens: torch.Tensor,
-        exclude_special_tokens: bool | list[int],
-    ) -> torch.Tensor:
-        """Build a boolean mask (batch, seq) where True = bypass the SAE at that position."""
-        if isinstance(exclude_special_tokens, list):
-            token_ids = exclude_special_tokens
-        elif self.tokenizer is None:
-            logger.warning(
-                "exclude_special_tokens=True but no tokenizer is attached to the model. "
-                "Pass a list of token IDs to exclude_special_tokens instead."
-            )
-            token_ids = []
-        else:
-            token_ids = get_special_token_ids(self.tokenizer)
-
-        mask = torch.zeros(tokens.shape, dtype=torch.bool, device=tokens.device)
-        for token_id in token_ids:
-            mask = mask | (tokens == token_id)
-        return mask
-
-    @contextmanager
-    def _token_masks(self, input: Any, kwargs: dict[str, Any]):
-        """Set exclusion masks on wrappers for one forward pass, clearing them on exit."""
-        wrappers_needing_mask = [
-            w
-            for w in self._acts_to_saes.values()
-            if w.exclude_special_tokens is not False
-        ]
-        if wrappers_needing_mask:
-            if isinstance(input, torch.Tensor):
-                tokens = input
-            else:
-                tokens = self.to_tokens(
-                    input,
-                    prepend_bos=kwargs.get("prepend_bos"),
-                    padding_side=kwargs.get("padding_side"),
-                    move_to_device=True,
-                    truncate=True,
-                )
-            for wrapper in wrappers_needing_mask:
-                wrapper.set_token_mask(
-                    self._compute_exclusion_mask(tokens, wrapper.exclude_special_tokens)
-                )
-        try:
-            yield
-        finally:
-            for wrapper in wrappers_needing_mask:
-                wrapper.set_token_mask(None)
-
     def forward(self, input: Any, **kwargs: Any) -> Any:  # type: ignore[override]
         # Inject token exclusion masks into wrappers before the forward pass
-        with self._token_masks(input, kwargs):
+        with token_masks(
+            self._acts_to_saes.values(), input, kwargs, self.to_tokens, self.tokenizer
+        ):
             return super().forward(input, **kwargs)
 
     def run_with_saes(
@@ -332,6 +288,7 @@ class HookedSAETransformer(HookedTransformer):
         *model_args: Any,
         saes: SAE[Any] | list[SAE[Any]] = [],
         reset_saes_end: bool = True,
+        use_error_term: bool | None = None,
         exclude_special_tokens: bool | list[int] = False,
         fwd_hooks: list[tuple[str | Callable, Callable]] = [],  # type: ignore
         bwd_hooks: list[tuple[str | Callable, Callable]] = [],  # type: ignore
@@ -348,6 +305,7 @@ class HookedSAETransformer(HookedTransformer):
             *model_args: Positional arguments for the model forward pass
             saes: (SAE | list[SAE]) The SAEs to be attached for this forward pass
             reset_saes_end: (bool) If True, all SAEs added during this run are removed at the end, and previously attached SAEs are restored to their original state. (default: True)
+            use_error_term: (bool | None) If provided, will set the use_error_term attribute of all SAEs attached during this run to this value. Defaults to None.
             exclude_special_tokens: (bool | list[int]) If True, bypasses the SAE at special token positions (BOS, EOS, PAD, SEP, decoder-start) using the model tokenizer. Pass a list of token IDs to specify custom exclusions. Defaults to False.
             fwd_hooks: (list[tuple[str | Callable, Callable]]) List of forward hooks to apply
             bwd_hooks: (list[tuple[str | Callable, Callable]]) List of backward hooks to apply
@@ -358,6 +316,7 @@ class HookedSAETransformer(HookedTransformer):
         with self.saes(
             saes=saes,
             reset_saes_end=reset_saes_end,
+            use_error_term=use_error_term,
             exclude_special_tokens=exclude_special_tokens,
         ):
             return self.run_with_hooks(

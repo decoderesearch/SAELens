@@ -94,7 +94,7 @@ class MatryoshkaBatchTopKTrainingSAE(BatchTopKTrainingSAE):
             widths = widths[:-1]
         decoded = self.b_dec
         for width in widths:
-            inner_feature_acts = feature_acts[:, prev_width:width]
+            inner_feature_acts = feature_acts[..., prev_width:width]
             if inner_feature_acts.is_sparse:
                 decoded = (
                     _sparse_matmul_nd(inner_feature_acts, self.W_dec[prev_width:width])
@@ -103,7 +103,12 @@ class MatryoshkaBatchTopKTrainingSAE(BatchTopKTrainingSAE):
             else:
                 decoded = inner_feature_acts @ self.W_dec[prev_width:width] + decoded
             prev_width = width
-            yield width, self.run_time_activation_norm_fn_out(decoded)
+            yield (
+                width,
+                self.reshape_fn_out(
+                    self.run_time_activation_norm_fn_out(decoded), self.d_head
+                ),
+            )
 
     @override
     def training_forward_pass(self, step_input: TrainStepInput) -> TrainStepOutput:
@@ -183,7 +188,7 @@ class MatryoshkaBatchTopKTrainingSAE(BatchTopKTrainingSAE):
                 # Reduce the scale of the loss if there are a small number of dead latents
                 scale = min(partial_num_dead / k_aux, 1.0)
                 partial_k_aux = min(k_aux, partial_num_dead)
-                partial_hidden_pre = hidden_pre[:, prev_width:width]
+                partial_hidden_pre = hidden_pre[..., prev_width:width]
                 residual = (sae_in - partial_sae_out).detach()
                 auxk_acts = calculate_topk_aux_acts(
                     k_aux=partial_k_aux,
@@ -198,6 +203,7 @@ class MatryoshkaBatchTopKTrainingSAE(BatchTopKTrainingSAE):
                     scaled_W_dec[prev_width:width],
                     rescale_acts_by_decoder_norm=False,
                 )
+                recons = self.reshape_fn_out(recons, self.d_head)
                 auxk_loss = (recons - residual).pow(2).sum(dim=-1).mean()
                 aux_losses.append(scale * auxk_loss)
                 prev_width = width

@@ -23,7 +23,7 @@ from numpy.typing import NDArray
 from safetensors.torch import load_file, save_file
 from torch import nn
 from transformer_lens.hook_points import HookPoint
-from typing_extensions import deprecated, overload, override
+from typing_extensions import deprecated, override
 
 from sae_lens import __version__
 from sae_lens.constants import (
@@ -308,7 +308,8 @@ class SAE(HookedRootModule, Generic[T_SAE_CONFIG], ABC):
         if value and not self._use_error_term:
             warnings.warn(
                 "Setting use_error_term directly on SAE is deprecated. "
-                "Use HookedSAETransformer.add_sae(sae, use_error_term=True) instead. "
+                "Use HookedSAETransformer.add_sae(sae, use_error_term=True) or "
+                "SAETransformerBridge.add_sae(sae, use_error_term=True) instead. "
                 "This will be removed in a future version.",
                 DeprecationWarning,
                 stacklevel=2,
@@ -379,7 +380,11 @@ class SAE(HookedRootModule, Generic[T_SAE_CONFIG], ABC):
         if self.cfg.normalize_activations == "constant_norm_rescale":
 
             def run_time_activation_norm_fn_in(x: torch.Tensor) -> torch.Tensor:
-                self.x_norm_coeff = (self.cfg.d_in**0.5) / x.norm(dim=-1, keepdim=True)
+                target_norm = self.cfg.d_in**0.5
+                norms = x.norm(dim=-1, keepdim=True)
+                # Leave zero vectors unscaled and avoid division by zero in autograd.
+                safe_norms = norms.masked_fill(norms == 0, target_norm)
+                self.x_norm_coeff = target_norm / safe_norms
                 return x * self.x_norm_coeff
 
             def run_time_activation_norm_fn_out(x: torch.Tensor) -> torch.Tensor:
@@ -474,60 +479,16 @@ class SAE(HookedRootModule, Generic[T_SAE_CONFIG], ABC):
         self.d_head = None
         self.hook_z_reshaping_mode = False
 
-    @overload
-    def to(
-        self: T_SAE,
-        device: torch.device | str | None = ...,
-        dtype: torch.dtype | None = ...,
-        non_blocking: bool = ...,
-    ) -> T_SAE: ...
-
-    @overload
-    def to(self: T_SAE, dtype: torch.dtype, non_blocking: bool = ...) -> T_SAE: ...
-
-    @overload
-    def to(self: T_SAE, tensor: torch.Tensor, non_blocking: bool = ...) -> T_SAE: ...
-
-    def to(self: T_SAE, *args: Any, **kwargs: Any) -> T_SAE:  # type: ignore
-        device_arg = None
-        dtype_arg = None
-
-        # Check args
-        for arg in args:
-            if isinstance(arg, (torch.device, str)):
-                device_arg = arg
-            elif isinstance(arg, torch.dtype):
-                dtype_arg = arg
-            elif isinstance(arg, torch.Tensor):
-                device_arg = arg.device
-                dtype_arg = arg.dtype
-
-        # Check kwargs
-        device_arg = kwargs.get("device", device_arg)
-        dtype_arg = kwargs.get("dtype", dtype_arg)
-
-        # Update device in config if provided
-        if device_arg is not None:
-            # Convert device to torch.device if it's a string
-            device = (
-                torch.device(device_arg) if isinstance(device_arg, str) else device_arg
-            )
-
-            # Update the cfg.device
-            self.cfg.device = str(device)
-
-            # Update the device property
-            self.device = device
-
-        # Update dtype in config if provided
-        if dtype_arg is not None:
-            # Update the cfg.dtype (use canonical short form like "float32")
-            self.cfg.dtype = dtype_to_str(dtype_arg)
-
-            # Update the dtype property
-            self.dtype = dtype_arg
-
-        return super().to(*args, **kwargs)
+    @override
+    def _apply(self: T_SAE, *args: Any, **kwargs: Any) -> T_SAE:
+        out = super()._apply(*args, **kwargs)
+        # Every nn.Module cast (to(), half(), cuda(), to_empty(), ...) goes through
+        # _apply, so follow W_dec after it.
+        self.dtype = self.W_dec.dtype
+        self.device = self.W_dec.device
+        self.cfg.dtype = dtype_to_str(self.dtype)
+        self.cfg.device = str(self.device)
+        return out
 
     def process_sae_in(self, sae_in: torch.Tensor) -> torch.Tensor:
         sae_in = sae_in.to(self.dtype)
@@ -674,6 +635,10 @@ class SAE(HookedRootModule, Generic[T_SAE_CONFIG], ABC):
         sae = sae_cls(sae_cfg)
         sae.cfg.device = device
         sae.process_state_dict_for_loading(state_dict)
+        # assign=True keeps the loader's tensors as they are, and some loaders return
+        # transposed views, which can't be saved and are slow to read row by row
+        for name, tensor in state_dict.items():
+            state_dict[name] = tensor.contiguous()
         sae.load_state_dict(state_dict, assign=True)
         # the loaders should already handle the dtype / device conversion
         # but this is a fallback to guarantee the SAE is on the correct device and dtype
@@ -806,6 +771,10 @@ class SAE(HookedRootModule, Generic[T_SAE_CONFIG], ABC):
         sae = sae_cls(sae_cfg)
         sae.cfg.device = device
         sae.process_state_dict_for_loading(state_dict)
+        # assign=True keeps the loader's tensors as they are, and some loaders return
+        # transposed views, which can't be saved and are slow to read row by row
+        for name, tensor in state_dict.items():
+            state_dict[name] = tensor.contiguous()
         sae.load_state_dict(state_dict, assign=True)
 
         # Apply normalization if needed

@@ -26,6 +26,7 @@ from sae_lens.saes.sae import (
 )
 from sae_lens.saes.standard_sae import StandardTrainingSAE
 from sae_lens.training.activation_scaler import ActivationScaler
+from sae_lens.util import dtype_to_str
 from tests.helpers import (
     ALL_ARCHITECTURES,
     ALL_FOLDABLE_ARCHITECTURES,
@@ -503,6 +504,42 @@ def test_TrainingSAE_fold_activation_whitening_float32_matches_within_1e_5():
     # float32 rounding scales with the largest outputs, not with each element
     output_scale = whitened_outputs.abs().max().item()
     assert_close(sae(inputs), whitened_outputs, atol=1e-5 * output_scale, rtol=1e-5)
+
+
+@pytest.mark.parametrize("architecture", ALL_ARCHITECTURES)
+@pytest.mark.parametrize(
+    ("method", "dtype"),
+    [
+        ("half", torch.float16),
+        ("bfloat16", torch.bfloat16),
+        ("double", torch.float64),
+    ],
+)
+@torch.no_grad()
+def test_SAE_dtype_conversion_methods_update_dtype(
+    architecture: str, method: str, dtype: torch.dtype
+):
+    cfg = build_sae_cfg_for_arch(architecture, dtype="float32")
+    sae = SAE.from_dict(cfg.to_dict())
+
+    getattr(sae, method)()
+
+    assert sae.W_dec.dtype == dtype
+    assert sae.dtype == dtype
+    assert sae.cfg.dtype == dtype_to_str(dtype)
+    assert sae(torch.randn(2, 3, cfg.d_in, dtype=dtype)).dtype == dtype
+
+
+@pytest.mark.parametrize("architecture", ALL_ARCHITECTURES)
+def test_SAE_to_empty_updates_device(architecture: str):
+    cfg = build_sae_cfg_for_arch(architecture, device="cpu")
+    sae = SAE.from_dict(cfg.to_dict())
+
+    sae.to_empty(device="meta")
+
+    assert sae.W_dec.device == torch.device("meta")
+    assert sae.device == torch.device("meta")
+    assert sae.cfg.device == "meta"
 
 
 @pytest.mark.parametrize("architecture", ALL_ARCHITECTURES)
@@ -1074,6 +1111,47 @@ def test_SAE_from_pretrained_fold_W_dec_norm_matches_loading_then_folding(
 
     for name, param in folded_on_load.named_parameters():
         assert_close(param, dict(folded_afterwards.named_parameters())[name])
+
+
+@pytest.mark.parametrize("from_pretrained", [False, True])
+def test_SAE_loading_makes_transposed_weights_contiguous(
+    tmp_path: Path, from_pretrained: bool
+):
+    cfg = build_sae_cfg_for_arch("standard", d_in=16, d_sae=32)
+    sae = get_sae_class("standard")[0](cfg)
+    random_params(sae)
+    sae.save_model(tmp_path / "original")
+
+    def disk_converter(
+        path: str | Path, device: str, cfg_overrides: dict[str, Any] | None
+    ):
+        cfg_dict, state_dict = sae_lens_disk_loader(path, device, cfg_overrides)
+        # the same weights stored transposed, as loaders that return W.T give them
+        for name in ["W_enc", "W_dec"]:
+            state_dict[name] = state_dict[name].T.contiguous().T
+        return cfg_dict, state_dict
+
+    def hf_converter(
+        repo_id: str,  # noqa: ARG001
+        folder_name: str,  # noqa: ARG001
+        device: str,
+        force_download: bool,  # noqa: ARG001
+        cfg_overrides: dict[str, Any] | None,
+    ):
+        return *disk_converter(tmp_path / "original", device, cfg_overrides), None
+
+    if from_pretrained:
+        loaded = SAE.from_pretrained(
+            "mock/release", "mock-sae-id", converter=hf_converter
+        )
+    else:
+        loaded = SAE.load_from_disk(tmp_path / "original", converter=disk_converter)
+
+    assert all(param.is_contiguous() for param in loaded.parameters())
+    loaded.save_model(tmp_path / "resaved")
+    resaved = SAE.load_from_disk(tmp_path / "resaved")
+    x = torch.randn(10, 16)
+    assert_close(resaved(x), sae(x))
 
 
 def _build_registered_sae(architecture: str, training: bool) -> SAE[Any]:

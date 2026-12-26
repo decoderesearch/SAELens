@@ -675,14 +675,15 @@ class ActivationsStore:
             self.dataset = self.dataset.shuffle(seed=seed, buffer_size=buffer_size)
         else:
             self.dataset = self.dataset.shuffle(seed=seed)
-        self.iterable_dataset = iter(self.dataset)
+        self.reset_input_dataset()
 
     def reset_input_dataset(self):
-        """
-        Resets the input dataset iterator to the beginning.
-        """
+        """Restart token reads and clear the store's live activation buffer."""
         assert self.dataset is not None
-        self.iterable_dataset = iter(self.dataset)
+        self.iterable_sequences = self._iterate_tokenized_sequences()
+        self.n_dataset_processed = 0
+        if self.cached_activation_dataset is None:
+            self._dataloader = None
 
     def get_batch_tokens(
         self,

@@ -381,6 +381,39 @@ def test_run_evals_reconstruction_uses_model_kwargs(
     assert torch.equal(attention_mask, torch.tensor([[1, 0, 1, 1], [1, 1, 0, 1]]))
 
 
+def test_run_evals_does_not_rewind_the_activation_store(
+    feature_density_eval_inputs: tuple[HookedRootModule, StandardSAE, ActivationsStore],
+):
+    model, sae, _ = feature_density_eval_inputs
+    sequences = [list(range(start, start + 4)) for start in range(10)]
+    store = ActivationsStore.from_sae(
+        model,
+        sae,
+        Dataset.from_dict({"tokens": sequences}),
+        store_batch_size_prompts=2,
+        total_tokens=len(sequences),
+    )
+    # training evaluates with its own store, which has already read some tokens
+    store.get_batch_tokens()
+
+    run_evals(
+        sae,
+        store,
+        model,
+        ActivationScaler(),
+        eval_config=EvalConfig(
+            n_eval_reconstruction_batches=1,
+            n_eval_sparsity_variance_batches=1,
+            compute_ce_loss=True,
+            compute_l2_norms=True,
+        ),
+        exclude_special_tokens=False,
+    )
+
+    # each metric phase reads one batch, then training carries on after them
+    assert store.get_batch_tokens().tolist() == sequences[6:8]
+
+
 @requires_boot_native
 @torch.no_grad()
 def test_run_evals_temporal_sae_uses_full_reconstruction():
@@ -983,6 +1016,43 @@ def test_process_results(tmp_path: Path):
     # Check if CSV file is created
     csv_path = output_dir / "all_eval_results.csv"
     assert csv_path.exists()
+
+
+def _reject_json_constant(name: str) -> Any:
+    raise ValueError(f"non-standard JSON constant: {name}")
+
+
+def test_process_results_writes_non_finite_metrics_as_null(tmp_path: Path):
+    eval_results = [
+        {
+            "unique_id": "test-sae",
+            "eval_cfg": {"context_size": 64, "dataset": "test/dataset"},
+            "metrics": {
+                "ce_loss_score": float("nan"),
+                "kl_div_score": -0.5,
+                "kl_div_with_sae": float("inf"),
+                "mse": float("-inf"),
+            },
+            "feature_metrics": {
+                "consistent_activation_heuristic": [2.0, float("nan")],
+            },
+        }
+    ]
+
+    process_results(eval_results, str(tmp_path))  # type: ignore
+
+    with open(tmp_path / "all_eval_results.json") as f:
+        saved = json.load(f, parse_constant=_reject_json_constant)
+    assert saved[0]["metrics"] == {
+        "ce_loss_score": None,
+        "kl_div_score": -0.5,
+        "kl_div_with_sae": None,
+        "mse": None,
+    }
+    assert saved[0]["feature_metrics"]["consistent_activation_heuristic"] == [
+        2.0,
+        None,
+    ]
 
 
 @requires_hooked_transformer
@@ -2173,3 +2243,62 @@ def test_run_evals_rejects_transcoders_before_running_the_model(architecture: st
     with pytest.raises(ValueError, match="does not support transcoders"):
         run_evals(transcoder, MagicMock(), model, ActivationScaler())
     assert model.mock_calls == []
+
+
+@pytest.mark.parametrize(
+    ("architecture", "cfg_kwargs"), [("standard", {}), ("topk", {"k": 4})]
+)
+def test_run_evals_measures_reconstruction_when_sae_uses_error_term(
+    tiny_model_backend: str, architecture: str, cfg_kwargs: dict[str, Any]
+):
+    model = _build_tiny_model(
+        tiny_model_backend,
+        n_layers=1,
+        d_model=8,
+        n_ctx=4,
+        d_head=4,
+        n_heads=2,
+        d_mlp=16,
+        d_vocab=20,
+        act_fn="relu",
+    )
+    cfg = build_sae_cfg_for_arch(architecture, d_in=8, d_sae=16, **cfg_kwargs)
+    cfg.metadata.hook_name = "blocks.0.hook_resid_pre"
+    sae_cls, _ = SAE_CLASS_REGISTRY[architecture]
+    sae = sae_cls(cfg)
+    random_params(sae)
+    sae_with_error_term = sae_cls(cfg, use_error_term=True)
+    sae_with_error_term.load_state_dict(sae.state_dict())
+
+    store = MagicMock(spec=ActivationsStore, context_size=4)
+    store.get_batch_tokens.return_value = torch.tensor([[1, 2, 3, 4], [5, 6, 7, 8]])
+    eval_config = EvalConfig(
+        batch_size_prompts=2,
+        n_eval_reconstruction_batches=1,
+        n_eval_sparsity_variance_batches=1,
+        compute_kl=True,
+        compute_ce_loss=True,
+        compute_l2_norms=True,
+        compute_variance_metrics=True,
+    )
+
+    metrics, _ = run_evals(
+        sae, store, model, ActivationScaler(), eval_config, exclude_special_tokens=False
+    )
+    metrics_with_error_term, _ = run_evals(
+        sae_with_error_term,
+        store,
+        model,
+        ActivationScaler(),
+        eval_config,
+        exclude_special_tokens=False,
+    )
+
+    assert sae_with_error_term.use_error_term is True
+    for section in [
+        "reconstruction_quality",
+        "shrinkage",
+        "model_behavior_preservation",
+        "model_performance_preservation",
+    ]:
+        assert metrics_with_error_term[section] == pytest.approx(metrics[section])

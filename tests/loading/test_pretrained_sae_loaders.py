@@ -1,4 +1,5 @@
 import json
+import math
 import time
 from pathlib import Path
 from typing import Any
@@ -24,9 +25,11 @@ from safetensors.torch import save_file
 from sparsify import SparseCoder, SparseCoderConfig
 
 from sae_lens import JumpReLUSAE, StandardSAE, StandardSAEConfig
+from sae_lens.analysis.sae_transformer_bridge import SAETransformerBridge
 from sae_lens.loading.pretrained_sae_loaders import (
     _get_with_rate_limit_retry,
     _infer_gemma_3_raw_cfg_dict,
+    befond_huggingface_loader,
     dictionary_learning_sae_huggingface_loader_1,
     gemma_2_sae_huggingface_loader,
     gemma_2_transcoder_huggingface_loader,
@@ -42,6 +45,8 @@ from sae_lens.loading.pretrained_sae_loaders import (
     get_mntss_clt_layer_config_from_hf,
     get_mwhanna_transcoder_config_from_hf,
     get_qwen_scope_config_from_hf,
+    get_sparsify_config_from_disk,
+    get_sparsify_config_from_hf,
     handle_pre_6_0_config,
     llama_scope_r1_distill_sae_huggingface_loader,
     llama_scope_sae_huggingface_loader,
@@ -54,6 +59,7 @@ from sae_lens.loading.pretrained_sae_loaders import (
     sparsify_huggingface_loader,
     temporal_sae_huggingface_loader,
 )
+from sae_lens.saes.befond_sae import BeFONDSAE
 from sae_lens.saes.sae import SAE
 from tests.helpers import assert_close, build_jumprelu_sae_cfg, random_params
 
@@ -211,7 +217,7 @@ def test_load_sae_config_from_huggingface_gemma_2():
             "transcoder_all/layer_10_width_262k_l0_small_affine",
             "jumprelu_skip_transcoder",
             {
-                "hook_name": "blocks.10.hook_mlp_in",
+                "hook_name": "blocks.10.mlp.hook_in",
                 "hook_name_out": "blocks.10.hook_mlp_out",
                 "hf_hook_name": "model.layers.10.pre_feedforward_layernorm.output",
                 "hf_hook_name_out": "model.layers.10.post_feedforward_layernorm.output",
@@ -266,6 +272,58 @@ def test_get_gemma_3_config_from_hf(
     if d_out is not None:
         expected_cfg_dict["d_out"] = d_out
     assert cfg_dict == expected_cfg_dict
+
+
+@pytest.mark.parametrize(
+    "folder_name",
+    [
+        "resid_post_all/layer_1_width_16k_l0_small",
+        "attn_out_all/layer_1_width_16k_l0_small",
+        "mlp_out_all/layer_1_width_16k_l0_small",
+        "transcoder_all/layer_1_width_16k_l0_small",
+    ],
+)
+def test_get_gemma_3_config_from_hf_hook_names_match_hf_hook_names(
+    folder_name: str, monkeypatch: pytest.MonkeyPatch
+):
+    def mock_hf_hub_download(*args: Any, **kwargs: Any) -> str:  # noqa: ARG001
+        raise EntryNotFoundError("config.json not found")
+
+    monkeypatch.setattr(
+        "sae_lens.loading.pretrained_sae_loaders.hf_hub_download", mock_hf_hub_download
+    )
+    monkeypatch.setattr(
+        "sae_lens.loading.pretrained_sae_loaders.get_safetensors_tensor_shapes",
+        lambda *_: {"w_enc": [8, 16], "w_dec": [16, 8]},
+    )
+    cfg_dict = get_gemma_3_config_from_hf(
+        "google/gemma-scope-2-1b-pt", folder_name, "cpu"
+    )
+    hook_names = {cfg_dict["hf_hook_name"]: cfg_dict["hook_name"]}
+    if "hook_name_out" in cfg_dict:
+        hook_names[cfg_dict["hf_hook_name_out"]] = cfg_dict["hook_name_out"]
+
+    model = SAETransformerBridge.boot_transformers(
+        "hf-internal-testing/tiny-random-Gemma3ForCausalLM", device="cpu"
+    )
+    hf_model = model.original_model
+    tokens = torch.randint(0, 1000, (1, 10))
+    _, cache = model.run_with_cache(tokens)
+
+    for hf_hook_name, hook_name in hook_names.items():
+        module_name, location = hf_hook_name.rsplit(".", 1)
+        captured: list[Any] = []
+        handle = hf_model.get_submodule(module_name).register_forward_hook(
+            lambda _module, args, output, location=location, captured=captured: (
+                captured.append(args if location == "input" else output)
+            )
+        )
+        hf_model(tokens)
+        handle.remove()
+        hf_act = captured[0][0] if isinstance(captured[0], tuple) else captured[0]
+        act = cache[model._resolve_hook_name(hook_name)]
+        # hook_z may be split into heads
+        assert_close(act.reshape_as(hf_act), hf_act)
 
 
 @pytest.mark.parametrize(
@@ -1321,6 +1379,7 @@ def test_sparsify_disk_loader(tmp_path: Path):
         SparseCoderConfig(num_latents=24, k=3),
         # num_latents=0 means sparsify uses d_in * expansion_factor latents
         SparseCoderConfig(expansion_factor=4, num_latents=0, k=3),
+        SparseCoderConfig(num_latents=24, k=3, normalize_decoder=False),
     ],
 )
 def test_sparsify_disk_loader_sae_matches_sparsify_outputs(
@@ -1328,6 +1387,8 @@ def test_sparsify_disk_loader_sae_matches_sparsify_outputs(
 ):
     d_in = 6
     sparsify_sae = SparseCoder(d_in, cfg=sparsify_cfg, dtype=torch.float32)
+    # a new SparseCoder has zero biases, which would hide how they're loaded
+    random_params(sparsify_sae)
     path = tmp_path / "layers.0"
     sparsify_sae.save_to_disk(path)
 
@@ -1337,6 +1398,92 @@ def test_sparsify_disk_loader_sae_matches_sparsify_outputs(
     x = torch.randn(10, d_in)
     sparsify_out = sparsify_sae(x)
     torch.testing.assert_close(sae.decode(sae.encode(x)), sparsify_out.sae_out)
+
+
+def test_sparsify_disk_loader_sae_can_be_saved_and_reloaded(tmp_path: Path):
+    sparsify_sae = SparseCoder(6, cfg=SparseCoderConfig(num_latents=24, k=3))
+    random_params(sparsify_sae)
+    sparsify_sae.save_to_disk(tmp_path / "layers.0")
+    sae = SAE.load_from_disk(
+        tmp_path / "layers.0", converter=sparsify_disk_loader, dtype="float32"
+    )
+
+    sae.save_model(tmp_path / "saved")
+    reloaded = SAE.load_from_disk(tmp_path / "saved")
+
+    x = torch.randn(10, 6)
+    torch.testing.assert_close(reloaded(x), sae(x))
+
+
+@pytest.mark.parametrize("model", ["EleutherAI/pythia-70m", None])
+def test_get_sparsify_config_from_hf_reads_model_name_from_training_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: str | None
+):
+    # tmp_path stands in for the downloaded repo, which may have no training config
+    SparseCoder(6, cfg=SparseCoderConfig(num_latents=24, k=3)).save_to_disk(
+        tmp_path / "layers.3"
+    )
+    if model is not None:
+        (tmp_path / "config.json").write_text(json.dumps({"model": model}))
+
+    def mock_hf_hub_download(repo_id: str, filename: str, **kwargs: Any) -> str:  # noqa: ARG001
+        if not (tmp_path / filename).exists():
+            raise EntryNotFoundError(f"{filename} not found")
+        return str(tmp_path / filename)
+
+    monkeypatch.setattr(
+        "sae_lens.loading.pretrained_sae_loaders.hf_hub_download", mock_hf_hub_download
+    )
+    cfg_dict = get_sparsify_config_from_hf("EleutherAI/sae-repo", "layers.3", "cpu")
+    assert cfg_dict["model_name"] == model
+
+
+def test_sparsify_huggingface_loader_matches_sparsify_on_mlp_sae():
+    repo = "EleutherAI/Pythia-160m-SAE-k128-768"
+    hookpoint = "layers.8.mlp"
+    sparsify_sae = SparseCoder.load_from_hub(repo, hookpoint=hookpoint).float()
+    sae = SAE.from_pretrained(repo, hookpoint, converter=sparsify_huggingface_loader)
+
+    x = sparsify_sae.b_dec + torch.randn(10, sparsify_sae.d_in)
+    torch.testing.assert_close(sae(x), sparsify_sae(x).sae_out)
+    assert sae.cfg.metadata.hook_name == "blocks.8.hook_mlp_out"
+    assert sae.cfg.metadata.model_name == "EleutherAI/pythia-160m"
+
+
+@pytest.mark.parametrize(
+    ("folder_name", "hook_name"),
+    [
+        ("embed_tokens", "hook_embed"),
+        ("layers.3", "blocks.3.hook_resid_post"),
+        ("layers.3.mlp", "blocks.3.hook_mlp_out"),
+        ("gpt_neox.layers.3.attention", "blocks.3.hook_attn_out"),
+        ("model.layers.3.self_attn", "blocks.3.hook_attn_out"),
+    ],
+)
+def test_get_sparsify_config_from_disk_maps_hookpoints(
+    tmp_path: Path, folder_name: str, hook_name: str
+):
+    path = tmp_path / folder_name
+    SparseCoder(6, cfg=SparseCoderConfig(num_latents=24, k=3)).save_to_disk(path)
+    assert get_sparsify_config_from_disk(path)["hook_name"] == hook_name
+
+
+@pytest.mark.parametrize(
+    ("folder_name", "sparsify_cfg", "match"),
+    [
+        ("layers.3.mlp", SparseCoderConfig(transcode=True), "transcoders"),
+        ("layers.3.mlp", SparseCoderConfig(skip_connection=True), "transcoders"),
+        ("layers.3.mlp", SparseCoderConfig(activation="groupmax"), "groupmax"),
+        ("layers.3.input_layernorm", SparseCoderConfig(), "input_layernorm"),
+    ],
+)
+def test_get_sparsify_config_from_disk_rejects_unsupported_saes(
+    tmp_path: Path, folder_name: str, sparsify_cfg: SparseCoderConfig, match: str
+):
+    path = tmp_path / folder_name
+    SparseCoder(6, cfg=sparsify_cfg).save_to_disk(path)
+    with pytest.raises(ValueError, match=match):
+        get_sparsify_config_from_disk(path)
 
 
 def test_get_dictionary_learning_config_1_from_hf_andy():
@@ -2920,3 +3067,185 @@ def test_get_with_rate_limit_retry_does_not_retry_other_errors(
         _get_with_rate_limit_retry("http://test/url", {})
 
     assert len(calls) == 1
+
+
+def _befond_reference(
+    raw: torch.Tensor, fit: dict[str, torch.Tensor], recipe: dict[str, Any]
+) -> tuple[torch.Tensor, torch.Tensor]:
+    # BeFOND's inference on whitened activations (https://arxiv.org/abs/2610.07389), with
+    # the readout of its reference encoder: probabilities times raw-space decoder norms
+    decoder, prior = fit["decoder"], fit["prior_logits"]
+    bias = fit.get("bias", torch.zeros(decoder.shape[0], dtype=decoder.dtype))
+    precision = torch.exp(-fit["log_variance"])
+    h = float(recipe["evaluation"]["inference_h"])
+    retention = recipe["evaluation"]["inference_prior_retention"]
+    beta = recipe["train"].get("kl_beta", 1.0)
+    gain = 1 / beta if math.isinf(h) else -math.expm1(-beta * h) / beta
+
+    def backproject(y: torch.Tensor) -> torch.Tensor:
+        if precision.numel() == 1:
+            return (y @ decoder) * precision
+        return (y * precision) @ decoder
+
+    x = (raw - fit["mean"]) @ fit["whitener"]
+    drive = backproject(x - bias)
+    gram_diagonal = (precision[:, None] * decoder.square()).sum(0)
+    if precision.numel() == 1:
+        gram_diagonal = precision * decoder.square().sum(0)
+    logits = prior.expand(len(x), -1)
+    for _ in range(recipe["evaluation"]["steps"]):
+        reference = (
+            logits if retention == 1 else retention * logits + (1 - retention) * prior
+        )
+        mean = torch.exp(-torch.nn.functional.softplus(-logits))
+        complement = torch.exp(-torch.nn.functional.softplus(logits))
+        direction = (
+            drive
+            - backproject(mean @ decoder.T)
+            - beta * (logits - reference)
+            - 0.5 * gram_diagonal * (complement - mean)
+        )
+        logits = logits + gain * direction
+    probs = torch.exp(-torch.nn.functional.softplus(-logits))
+    active_probs = probs * (probs > 0.5)
+    whitened_recons = active_probs @ decoder.T + bias
+    decoder_norms = (decoder.T @ fit["dewhitener"]).norm(dim=-1)
+    return (
+        active_probs * decoder_norms,
+        whitened_recons @ fit["dewhitener"] + fit["mean"],
+    )
+
+
+def _write_befond_run(
+    run_dir: Path, recipe: dict[str, Any], d_in: int, d_sae: int, shared_variance: bool
+) -> dict[str, torch.Tensor]:
+    dtype = torch.float64
+    fit = {
+        "decoder": torch.randn(d_in, d_sae, dtype=dtype) / d_in**0.5,
+        "prior_logits": torch.randn(d_sae, dtype=dtype),
+        "log_variance": 0.3 * torch.randn(1 if shared_variance else d_in, dtype=dtype),
+    }
+    if recipe["model"].get("fit_dec_bias", False):
+        fit["bias"] = torch.randn(d_in, dtype=dtype)
+    (run_dir / "checkpoints").mkdir(parents=True)
+    save_file(fit, run_dir / "checkpoints" / "step-00000010.safetensors")
+    (run_dir / "config.json").write_text(json.dumps(recipe))
+
+    # ZCA whitening of a random covariance, with exactly inverse whitener and dewhitener
+    a = torch.randn(d_in, d_in, dtype=dtype)
+    eigenvalues, eigenvectors = torch.linalg.eigh(
+        a @ a.T + torch.eye(d_in, dtype=dtype)
+    )
+    normalization = {
+        "mean": torch.randn(d_in, dtype=dtype),
+        "whitener": (eigenvectors * eigenvalues.rsqrt()) @ eigenvectors.T,
+        "dewhitener": (eigenvectors * eigenvalues.sqrt()) @ eigenvectors.T,
+    }
+    (run_dir / "normalization").mkdir()
+    for name, value in normalization.items():
+        np.save(run_dir / "normalization" / f"{name}.npy", value.numpy())
+    return fit | normalization
+
+
+@pytest.mark.parametrize(
+    ("recipe", "shared_variance"),
+    [
+        (
+            {
+                "model": {
+                    "inference_integrator": "etd1",
+                    "fit_dec_bias": True,
+                    "inference_h": 1.5,
+                },
+                "evaluation": {
+                    "steps": 10,
+                    "t_inner": 1,
+                    "inference_h": 1.5,
+                    "inference_prior_retention": 0.999,
+                },
+                "train": {},
+            },
+            False,
+        ),
+        (
+            {
+                "model": {"inference_integrator": "etd1", "dec_var_pixelwise": False},
+                "evaluation": {
+                    "steps": 10,
+                    "t_inner": 1,
+                    "inference_h": "inf",
+                    "inference_prior_retention": 1,
+                },
+                "train": {"kl_beta": 1.5},
+            },
+            True,
+        ),
+    ],
+    ids=["per_dim_variance_with_bias", "shared_variance_infinite_step"],
+)
+def test_befond_huggingface_loader_folds_whitening_without_changing_the_sae(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    recipe: dict[str, Any],
+    shared_variance: bool,
+):
+    d_in, d_sae = 6, 12
+    recipe["model"] |= {"input_dim": d_in, "num_latents": d_sae}
+    fit = _write_befond_run(tmp_path / "run", recipe, d_in, d_sae, shared_variance)
+
+    def mock_hf_hub_download(
+        repo_id: str,  # noqa: ARG001
+        filename: str,
+        repo_type: str | None = None,
+        revision: str | None = None,
+        force_download: bool = False,  # noqa: ARG001
+    ) -> str:
+        assert repo_type == "dataset"
+        assert revision == "abc123"
+        return str(tmp_path / filename)
+
+    monkeypatch.setattr(
+        "sae_lens.loading.pretrained_sae_loaders.hf_hub_download", mock_hf_hub_download
+    )
+    cfg_dict, state_dict, _ = befond_huggingface_loader(
+        repo_id="principled-adaptation-lab/befond-checkpoints",
+        folder_name="run/checkpoints/step-00000010.safetensors",
+        cfg_overrides={
+            "dtype": "float64",
+            "revision": "abc123",
+            "hook_name": "blocks.0.hook_resid_post",
+        },
+    )
+    sae = SAE.from_dict(handle_pre_6_0_config(cfg_dict))
+    sae.load_state_dict(state_dict)
+
+    raw = torch.randn(64, d_in, dtype=torch.float64) @ fit["dewhitener"] + fit["mean"]
+    expected_codes, expected_recons = _befond_reference(raw, fit, recipe)
+    codes = sae.encode(raw)
+
+    assert isinstance(sae, BeFONDSAE)
+    assert 0 < (expected_codes > 0).float().mean() < 1
+    assert torch.equal(codes > 0, expected_codes > 0)
+    assert_close(codes, expected_codes)
+    assert_close(sae.decode(codes), expected_recons)
+    assert_close(sae.W_dec.norm(dim=-1), torch.ones(d_sae, dtype=torch.float64))
+
+
+def test_get_befond_config_from_hf_rejects_inference_it_cannot_reproduce(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    # BeFOND's default integrator backtracks with one step size for the whole batch
+    recipe = {
+        "model": {"input_dim": 4, "num_latents": 8},
+        "evaluation": {"steps": 10, "inference_h": 1.5},
+    }
+    (tmp_path / "config.json").write_text(json.dumps(recipe))
+    monkeypatch.setattr(
+        "sae_lens.loading.pretrained_sae_loaders.hf_hub_download",
+        lambda **_kwargs: str(tmp_path / "config.json"),
+    )
+    with pytest.raises(ValueError, match="plain ETD1 integrator"):
+        befond_huggingface_loader(
+            repo_id="principled-adaptation-lab/befond-checkpoints",
+            folder_name="run/checkpoints/step-00000010.safetensors",
+        )

@@ -2,7 +2,8 @@ import json
 import re
 import time
 import warnings
-from pathlib import Path
+from contextlib import suppress
+from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
 
 import numpy as np
@@ -623,7 +624,8 @@ def get_gemma_3_config_from_hf(
     elif "mlp_out" in folder_name:
         hook_name = f"blocks.{layer}.hook_mlp_out"
     elif "transcoder" in folder_name or "clt" in folder_name:
-        hook_name = f"blocks.{layer}.hook_mlp_in"
+        # not hook_mlp_in: that is the input to ln2, but these read ln2's output
+        hook_name = f"blocks.{layer}.mlp.hook_in"
         hook_name_out = f"blocks.{layer}.hook_mlp_out"
     else:
         raise ValueError("Hook name not found in folder_name.")
@@ -1397,9 +1399,27 @@ def get_sparsify_config_from_hf(
         force_download=force_download,
     )
     sae_path = Path(cfg_path).parent
+    # The training config is optional, and is stored next to the SAE folders
+    with suppress(EntryNotFoundError):
+        hf_hub_download(
+            repo_id,
+            filename=(PurePosixPath(folder_name).parent / "config.json").as_posix(),
+            force_download=force_download,
+        )
     return get_sparsify_config_from_disk(
         sae_path, device=device, cfg_overrides=cfg_overrides
     )
+
+
+# Maps the submodule in a sparsify hookpoint, e.g. "mlp" in "layers.5.mlp", to the
+# hook in the block holding the submodule's output. No submodule is the layer's output.
+SPARSIFY_SUBMODULE_HOOKS = {
+    None: "hook_resid_post",
+    "mlp": "hook_mlp_out",
+    "attn": "hook_attn_out",
+    "self_attn": "hook_attn_out",
+    "attention": "hook_attn_out",
+}
 
 
 def get_sparsify_config_from_disk(
@@ -1419,15 +1439,25 @@ def get_sparsify_config_from_disk(
     else:
         config_dict = {}
 
+    if (
+        old_cfg_dict.get("transcode")
+        or config_dict.get("transcode")
+        or old_cfg_dict.get("skip_connection")
+    ):
+        raise ValueError("Loading Sparsify transcoders is not supported.")
+    activation = old_cfg_dict.get("activation", "topk")
+    if activation != "topk":
+        raise ValueError(f"Unsupported Sparsify activation: {activation}")
+
     folder_name = path.name
     if folder_name == "embed_tokens":
         hook_name, layer = "hook_embed", 0
     else:
-        match = re.search(r"layers[._](\d+)", folder_name)
-        if match is None:
+        match = re.search(r"layers[._](\d+)(?:\.([\w.]+))?", folder_name)
+        if match is None or match.group(2) not in SPARSIFY_SUBMODULE_HOOKS:
             raise ValueError(f"Unrecognized Sparsify folder: {folder_name}")
         layer = int(match.group(1))
-        hook_name = f"blocks.{layer}.hook_resid_post"
+        hook_name = f"blocks.{layer}.{SPARSIFY_SUBMODULE_HOOKS[match.group(2)]}"
 
     # sparsify uses num_latents=0 to mean "use d_in * expansion_factor"
     d_sae = old_cfg_dict.get("num_latents") or (
@@ -1440,7 +1470,8 @@ def get_sparsify_config_from_disk(
         "d_sae": d_sae,
         "dtype": "bfloat16",
         "device": device or "cpu",
-        "model_name": config_dict.get("model", path.parts[-2]),
+        # Only the training config records the base model
+        "model_name": config_dict.get("model"),
         "hook_name": hook_name,
         "hook_layer": layer,
         "hook_head_index": None,
@@ -1449,7 +1480,8 @@ def get_sparsify_config_from_disk(
             "k": old_cfg_dict["k"],
             "signed": old_cfg_dict.get("signed", False),
         },
-        "apply_b_dec_to_input": not old_cfg_dict.get("normalize_decoder", False),
+        # sparsify always subtracts b_dec from the input of its SAEs
+        "apply_b_dec_to_input": True,
         "dataset_path": config_dict.get(
             "dataset", "togethercomputer/RedPajama-Data-1T-Sample"
         ),
@@ -1475,16 +1507,15 @@ def sparsify_huggingface_loader(
     force_download: bool = False,
     cfg_overrides: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, torch.Tensor], None]:
-    weights_filename = f"{folder_name}/{SPARSIFY_WEIGHTS_FILENAME}"
-    sae_path = hf_hub_download(
+    cfg_dict = get_sparsify_config_from_hf(
+        repo_id, folder_name, device, force_download, cfg_overrides
+    )
+    weights_path = hf_hub_download(
         repo_id,
-        filename=weights_filename,
+        filename=f"{folder_name}/{SPARSIFY_WEIGHTS_FILENAME}",
         force_download=force_download,
     )
-    cfg_dict, state_dict = sparsify_disk_loader(
-        Path(sae_path).parent, device=device, cfg_overrides=cfg_overrides
-    )
-    return cfg_dict, state_dict, None
+    return cfg_dict, _load_sparsify_state_dict(weights_path, cfg_dict, device), None
 
 
 def sparsify_disk_loader(
@@ -1493,23 +1524,29 @@ def sparsify_disk_loader(
     cfg_overrides: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, torch.Tensor]]:
     cfg_dict = get_sparsify_config_from_disk(path, device, cfg_overrides)
+    weights_path = Path(path) / SPARSIFY_WEIGHTS_FILENAME
+    return cfg_dict, _load_sparsify_state_dict(weights_path, cfg_dict, device)
 
-    weight_path = Path(path) / SPARSIFY_WEIGHTS_FILENAME
+
+def _load_sparsify_state_dict(
+    weights_path: str | Path, cfg_dict: dict[str, Any], device: str
+) -> dict[str, torch.Tensor]:
     state_dict_loaded = load_safetensors_weights(
-        weight_path, device=device, dtype=cfg_dict.get("dtype")
+        weights_path, device=device, dtype=cfg_dict.get("dtype")
     )
 
     W_enc = (
         state_dict_loaded["W_enc"]
         if "W_enc" in state_dict_loaded
-        else state_dict_loaded["encoder.weight"].T
+        # contiguous, since safetensors can't save a transposed view
+        else state_dict_loaded["encoder.weight"].T.contiguous()
     )
 
     # sparsify already stores W_dec as (num_latents, d_in), matching SAELens
     if "W_dec" in state_dict_loaded:
         W_dec = state_dict_loaded["W_dec"]
     else:
-        W_dec = state_dict_loaded["decoder.weight"].T
+        W_dec = state_dict_loaded["decoder.weight"].T.contiguous()
 
     if "b_enc" in state_dict_loaded:
         b_enc = state_dict_loaded["b_enc"]
@@ -1525,8 +1562,7 @@ def sparsify_disk_loader(
     else:
         b_dec = torch.zeros(cfg_dict["d_in"], dtype=W_dec.dtype, device=device)
 
-    state_dict = {"W_enc": W_enc, "b_enc": b_enc, "W_dec": W_dec, "b_dec": b_dec}
-    return cfg_dict, state_dict
+    return {"W_enc": W_enc, "b_enc": b_enc, "W_dec": W_dec, "b_dec": b_dec}
 
 
 def get_gemma_2_transcoder_config_from_hf(
@@ -2029,6 +2065,128 @@ def temporal_sae_huggingface_loader(
     return cfg_dict, state_dict, None
 
 
+def _befond_run_dir(folder_name: str) -> str:
+    # folder_name is a checkpoint, e.g. "<run>/checkpoints/step-00012207.safetensors"
+    return folder_name.rsplit("/checkpoints/", 1)[0]
+
+
+def get_befond_config_from_hf(
+    repo_id: str,
+    folder_name: str,
+    device: str,
+    force_download: bool = False,
+    cfg_overrides: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Get the config of a BeFOND SAE (https://arxiv.org/abs/2610.07389)."""
+    revision = cfg_overrides.get("revision") if cfg_overrides else None
+    config_path = hf_hub_download(
+        repo_id=repo_id,
+        filename=f"{_befond_run_dir(folder_name)}/config.json",
+        repo_type="dataset",
+        revision=revision,
+        force_download=force_download,
+    )
+    with open(config_path) as f:
+        recipe = json.load(f)
+    model, evaluation = recipe["model"], recipe["evaluation"]
+
+    # BeFOND's own defaults apply to any setting the recipe leaves out, and the
+    # evaluation settings override the model's ones at inference time
+    integrator = model.get("inference_integrator", "etd1_guarded")
+    inner_steps = evaluation.get("t_inner", model.get("t_inner", 1))
+    prior_mix = model.get("inference_prior_mix", "logit")
+    if integrator != "etd1" or inner_steps != 1 or prior_mix != "logit":
+        raise ValueError(
+            "Only BeFOND inference with the plain ETD1 integrator, one inner step and "
+            f"logit prior mixing is supported. Got integrator={integrator!r}, "
+            f"t_inner={inner_steps}, inference_prior_mix={prior_mix!r}."
+        )
+    cfg_dict = {
+        "architecture": "befond",
+        "d_in": model["input_dim"],
+        "d_sae": model["num_latents"],
+        "n_inference_steps": evaluation["steps"],
+        # JSON configs store an infinite step size as the string "inf"
+        "inference_step_size": float(
+            evaluation.get("inference_h", model.get("inference_h", "inf"))
+        ),
+        "prior_retention": evaluation.get(
+            "inference_prior_retention", model.get("inference_prior_retention", 1.0)
+        ),
+        "kl_beta": recipe.get("train", {}).get("kl_beta", 1.0),
+        "dtype": "float32",
+        "device": device,
+        "apply_b_dec_to_input": False,
+        "normalize_activations": "none",
+    }
+    if cfg_overrides:
+        cfg_dict.update(cfg_overrides)
+    return cfg_dict
+
+
+def befond_huggingface_loader(
+    repo_id: str,
+    folder_name: str,
+    device: str = "cpu",
+    force_download: bool = False,
+    cfg_overrides: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], dict[str, torch.Tensor], torch.Tensor | None]:
+    """
+    Load a BeFOND SAE (https://arxiv.org/abs/2610.07389) from a Hugging Face
+    dataset repo, folding its activation whitening into the SAE's parameters.
+
+    folder_name is the path of a checkpoint in a BeFOND run directory, which also
+    holds config.json and the whitening arrays in normalization/.
+    """
+    cfg_dict = get_befond_config_from_hf(
+        repo_id, folder_name, device, force_download, cfg_overrides
+    )
+    revision = cfg_overrides.get("revision") if cfg_overrides else None
+
+    def download(filename: str) -> str:
+        return hf_hub_download(
+            repo_id=repo_id,
+            filename=filename,
+            repo_type="dataset",
+            revision=revision,
+            force_download=force_download,
+        )
+
+    def load_array(name: str) -> torch.Tensor:
+        path = download(f"{_befond_run_dir(folder_name)}/normalization/{name}.npy")
+        return torch.from_numpy(np.load(path, allow_pickle=False)).double()
+
+    weights = load_safetensors_weights(download(folder_name), device=device)
+    # decoder is the whitened dictionary, one feature per column: (d_in, d_sae)
+    decoder = weights["decoder"]
+    bias = weights.get("bias", torch.zeros(decoder.shape[0])).double().cpu()
+    precision = torch.exp(-weights["log_variance"].double().cpu())  # (d_in,) or (1,)
+    mean, whitener, dewhitener = (
+        load_array(name) for name in ("mean", "whitener", "dewhitener")
+    )
+
+    # BeFOND models whitened activations (x - mean) @ whitener as bias + z @ decoder.T
+    # plus Gaussian noise with a diagonal precision. In the activations' own space,
+    # that's b_dec + (z * decoder_norms) @ W_dec plus Gaussian noise with a full
+    # precision matrix.
+    dtype = str_to_dtype(cfg_dict["dtype"])
+    matmul_dtype = torch.promote_types(decoder.dtype, dtype)
+    W_dec = decoder.T.to(matmul_dtype) @ dewhitener.to(decoder.device, matmul_dtype)
+    # Unit-norm decoder rows, as BeFOND's reference encoder and decoder use
+    decoder_norms = W_dec.norm(dim=-1)
+    W_dec /= decoder_norms[:, None]
+    state_dict = {
+        "W_dec": W_dec.to(dtype),
+        "decoder_norms": decoder_norms.to(dtype),
+        "b_dec": (bias @ dewhitener + mean).to(device=device, dtype=dtype),
+        "prior_logits": weights["prior_logits"].to(dtype),
+        "noise_precision": ((whitener * precision) @ whitener.T).to(
+            device=device, dtype=dtype
+        ),
+    }
+    return cfg_dict, state_dict, None
+
+
 NAMED_PRETRAINED_SAE_LOADERS: dict[str, PretrainedSaeHuggingfaceLoader] = {
     "sae_lens": sae_lens_huggingface_loader,
     "connor_rob_hook_z": connor_rob_hook_z_huggingface_loader,
@@ -2044,6 +2202,7 @@ NAMED_PRETRAINED_SAE_LOADERS: dict[str, PretrainedSaeHuggingfaceLoader] = {
     "mwhanna_transcoder": mwhanna_transcoder_huggingface_loader,
     "mntss_clt_layer_transcoder": mntss_clt_layer_huggingface_loader,
     "temporal": temporal_sae_huggingface_loader,
+    "befond": befond_huggingface_loader,
     "goodfire": get_goodfire_huggingface_loader,
 }
 
@@ -2063,5 +2222,6 @@ NAMED_PRETRAINED_SAE_CONFIG_GETTERS: dict[str, PretrainedSaeConfigHuggingfaceLoa
     "mwhanna_transcoder": get_mwhanna_transcoder_config_from_hf,
     "mntss_clt_layer_transcoder": get_mntss_clt_layer_config_from_hf,
     "temporal": get_temporal_sae_config_from_hf,
+    "befond": get_befond_config_from_hf,
     "goodfire": get_goodfire_config_from_hf,
 }

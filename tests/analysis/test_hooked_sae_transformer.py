@@ -78,6 +78,7 @@ def get_hooked_sae(model: HookedTransformer, act_name: str) -> SAE:
         "hook_mlp_out": model.cfg.d_model,
         "hook_resid_pre": model.cfg.d_model,
         "hook_post": model.cfg.d_mlp,
+        "hook_in": model.cfg.d_model,
     }
     site = act_name.split(".")[-1]
     d_in = site_to_size[site]
@@ -547,6 +548,24 @@ def test_run_with_hooks_with_saes(
     model.remove_all_hook_fns(including_permanent=True)
 
 
+def test_run_with_hooks_with_saes_use_error_term_restores_clean_output(
+    model: HookedSAETransformer,
+    original_logits: torch.Tensor,
+):
+    sae = get_hooked_sae(model, "blocks.0.hook_resid_pre")
+    random_params(sae)
+
+    with_error_term = model.run_with_hooks_with_saes(
+        prompt, saes=[sae], use_error_term=True, fwd_hooks=[]
+    )
+    without_error_term = model.run_with_hooks_with_saes(
+        prompt, saes=[sae], fwd_hooks=[]
+    )
+
+    assert_close(with_error_term, original_logits, atol=1e-4)
+    assert_not_close(without_error_term, original_logits)
+
+
 def test_steering_sae_latents_with_error_term_matches_adding_decoder_directions(
     model: HookedSAETransformer,
     original_logits: torch.Tensor,
@@ -978,6 +997,43 @@ def test_transcoder_context_manager_with_error_term(
         assert_close(original_logits, logits_with_transcoder, atol=1e-4)
 
     assert len(model._acts_to_saes) == 0
+
+
+def test_add_sae_replacing_transcoder_detaches_it_from_output_hook(
+    model: HookedSAETransformer,
+    transcoder: Transcoder,
+    original_logits: torch.Tensor,
+):
+    sae = get_hooked_sae(model, "blocks.0.mlp.hook_in")
+    model.add_sae(transcoder)
+    model.add_sae(sae, use_error_term=True)
+    assert_close(model(prompt), original_logits, atol=1e-4)
+
+    model.reset_saes()
+    assert isinstance(get_deep_attr(model, "blocks.0.hook_mlp_out"), HookPoint)
+    assert_close(model(prompt), original_logits, atol=1e-4)
+
+
+def test_add_transcoder_replacing_sae_detaches_it_from_input_hook(
+    model: HookedSAETransformer,
+    transcoder: Transcoder,
+    original_logits: torch.Tensor,
+):
+    _, clean_cache = model.run_with_cache(prompt)
+    sae = get_hooked_sae(model, "blocks.0.mlp.hook_in")
+    model.add_sae(sae)
+    model.add_sae(transcoder, use_error_term=True)
+    _, cache = model.run_with_cache(prompt)
+    assert_close(
+        cache["blocks.0.hook_mlp_out.hook_sae_output"]
+        - cache["blocks.0.hook_mlp_out.hook_sae_error"],
+        transcoder(clean_cache["blocks.0.mlp.hook_in"]),
+        atol=1e-4,
+    )
+
+    model.reset_saes()
+    assert isinstance(get_deep_attr(model, "blocks.0.mlp.hook_in"), HookPoint)
+    assert_close(model(prompt), original_logits, atol=1e-4)
 
 
 def test_transcoder_run_with_cache(

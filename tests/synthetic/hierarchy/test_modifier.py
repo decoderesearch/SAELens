@@ -1336,6 +1336,68 @@ class TestHierarchyModifierSparseCOO:
         active_children = (dense_result[0, 1:3] > 0).sum()
         assert active_children == 1
 
+    def test_sparse_explicit_zero_parent_deactivates_children(self):
+        root = HierarchyNode(feature_index=0, children=[HierarchyNode(feature_index=1)])
+        modifier = hierarchy_modifier([root])
+
+        # Sample 0 stores its parent as an explicit zero, sample 1 has an active parent
+        indices = torch.tensor([[0, 0, 1, 1], [0, 1, 0, 1]])
+        values = torch.tensor([0.0, 1.0, 0.5, 2.0])
+        sparse_input = torch.sparse_coo_tensor(indices, values, size=(2, 2))
+
+        result = modifier(sparse_input).to_dense()
+
+        assert result.tolist() == [[0.0, 0.0], [0.5, 2.0]]
+
+    def test_sparse_explicit_zero_sibling_never_wins_mutual_exclusion(self):
+        root = HierarchyNode(
+            feature_index=0,
+            children=[HierarchyNode(feature_index=1), HierarchyNode(feature_index=2)],
+            mutually_exclusive_children=True,
+        )
+        modifier = hierarchy_modifier([root])
+
+        # In every sample, sibling 1 is an explicit zero and sibling 2 is active
+        batch_size = 1000
+        activations = torch.tensor([[1.0, 0.0, 3.0]]).expand(batch_size, 3)
+        indices = torch.cartesian_prod(torch.arange(batch_size), torch.arange(3)).T
+        sparse_input = torch.sparse_coo_tensor(
+            indices, activations.flatten(), size=(batch_size, 3)
+        )
+
+        result = modifier(sparse_input).to_dense()
+
+        torch.testing.assert_close(result, activations)
+
+    @pytest.mark.parametrize("mutually_exclusive_children", [False, True])
+    def test_sparse_generator_with_clipped_magnitudes_matches_dense_statistics(
+        self, mutually_exclusive_children: bool
+    ):
+        root = HierarchyNode(
+            feature_index=0,
+            children=[HierarchyNode(feature_index=1), HierarchyNode(feature_index=2)],
+            mutually_exclusive_children=mutually_exclusive_children,
+        )
+
+        def sample(use_sparse_tensors: bool) -> torch.Tensor:
+            generator = ActivationGenerator(
+                num_features=3,
+                firing_probabilities=0.5,
+                # 16% of the sampled magnitudes are negative and get clipped to 0
+                std_firing_magnitudes=1.0,
+                modify_activations=hierarchy_modifier([root]),
+                use_sparse_tensors=use_sparse_tensors,
+            )
+            return to_dense(generator.sample(500_000))
+
+        sparse_active = sample(use_sparse_tensors=True) > 0
+        dense_active = sample(use_sparse_tensors=False) > 0
+
+        assert not sparse_active[~sparse_active[:, 0], 1:].any()
+        assert sparse_active.float().mean(dim=0).tolist() == pytest.approx(
+            dense_active.float().mean(dim=0).tolist(), abs=0.005
+        )
+
     def test_sparse_matches_dense_result(self):
         child1 = HierarchyNode(feature_index=1)
         child2 = HierarchyNode(feature_index=2)

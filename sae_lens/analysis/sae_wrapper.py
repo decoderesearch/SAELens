@@ -1,10 +1,14 @@
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import torch
 from torch import nn
 from transformer_lens.hook_points import HookPoint
 
+from sae_lens import logger
 from sae_lens.saes.sae import SAE, _disable_hooks
+from sae_lens.util import get_special_token_ids
 
 
 class _SAEWrapper(nn.Module):  # pyright: ignore[reportUnusedClass]
@@ -116,6 +120,65 @@ class _SAEWrapper(nn.Module):  # pyright: ignore[reportUnusedClass]
         finally:
             self.sae._use_error_term = sae_use_error_term
             self._captured_input = None
+
+
+def compute_exclusion_mask(
+    tokens: torch.Tensor,
+    exclude_special_tokens: bool | list[int],
+    tokenizer: Any,
+) -> torch.Tensor:
+    """Build a boolean mask (batch, seq) where True = bypass the SAE at that position."""
+    if isinstance(exclude_special_tokens, list):
+        token_ids = exclude_special_tokens
+    elif tokenizer is None:
+        logger.warning(
+            "exclude_special_tokens=True but no tokenizer is attached to the model. "
+            "Pass a list of token IDs to exclude_special_tokens instead."
+        )
+        token_ids = []
+    else:
+        token_ids = get_special_token_ids(tokenizer)
+
+    mask = torch.zeros(tokens.shape, dtype=torch.bool, device=tokens.device)
+    for token_id in token_ids:
+        mask = mask | (tokens == token_id)
+    return mask
+
+
+@contextmanager
+def token_masks(
+    wrappers: Iterable[_SAEWrapper],
+    input: Any,
+    kwargs: dict[str, Any],
+    to_tokens: Callable[..., torch.Tensor],
+    tokenizer: Any,
+) -> Iterator[None]:
+    """Set exclusion masks on wrappers for one forward pass, clearing them on exit."""
+    wrappers_needing_mask = [
+        w for w in wrappers if w.exclude_special_tokens is not False
+    ]
+    if wrappers_needing_mask:
+        if isinstance(input, torch.Tensor):
+            tokens = input
+        else:
+            tokens = to_tokens(
+                input,
+                prepend_bos=kwargs.get("prepend_bos"),
+                padding_side=kwargs.get("padding_side"),
+                move_to_device=True,
+                truncate=True,
+            )
+        for wrapper in wrappers_needing_mask:
+            wrapper.set_token_mask(
+                compute_exclusion_mask(
+                    tokens, wrapper.exclude_special_tokens, tokenizer
+                )
+            )
+    try:
+        yield
+    finally:
+        for wrapper in wrappers_needing_mask:
+            wrapper.set_token_mask(None)
 
 
 def get_deep_attr(obj: Any, path: str):

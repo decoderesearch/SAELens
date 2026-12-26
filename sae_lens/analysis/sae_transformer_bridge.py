@@ -10,7 +10,12 @@ from transformer_lens.model_bridge import (  # type: ignore[import-not-found]
 )
 
 from sae_lens import logger
-from sae_lens.analysis.sae_wrapper import _SAEWrapper, get_deep_attr, set_deep_attr
+from sae_lens.analysis.sae_wrapper import (
+    _SAEWrapper,
+    get_deep_attr,
+    set_deep_attr,
+    token_masks,
+)
 from sae_lens.load_model import boot_transformer_bridge
 from sae_lens.saes.sae import SAE
 
@@ -38,6 +43,13 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         self._acts_to_saes = {}
         # Track output hooks used by transcoders for cleanup
         self._transcoder_output_hooks: dict[str, str] = {}
+
+    def forward(self, input: Any, *args: Any, **kwargs: Any) -> Any:
+        # Inject token exclusion masks into wrappers before the forward pass
+        with token_masks(
+            self._acts_to_saes.values(), input, kwargs, self.to_tokens, self.tokenizer
+        ):
+            return super().forward(input, *args, **kwargs)
 
     @property
     def acts_to_saes(self) -> dict[str, SAE[Any]]:
@@ -109,6 +121,24 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
             )
         return resolved if isinstance(resolved, str) else hook_name
 
+    def _attached_name(self, hook_name: str) -> str:
+        """Return the name of the SAE attached at the same hook as hook_name.
+
+        An alias and its resolved name refer to the same hook, so an SAE attached
+        under one is found under the other. Returns hook_name if none is attached.
+        """
+        if hook_name in self._acts_to_saes:
+            return hook_name
+        actual = self._resolve_hook_name(hook_name)
+        return next(
+            (
+                name
+                for name in self._acts_to_saes
+                if self._resolve_hook_name(name) == actual
+            ),
+            hook_name,
+        )
+
     def get_sae_hook_name(
         self, sae: SAE[Any], internal: str = "hook_sae_acts_post"
     ) -> str:
@@ -137,7 +167,12 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         resolved = self._resolve_hook_name(base)
         return f"{resolved}.{internal}"
 
-    def add_sae(self, sae: SAE[Any], use_error_term: bool | None = None) -> None:
+    def add_sae(
+        self,
+        sae: SAE[Any],
+        use_error_term: bool | None = None,
+        exclude_special_tokens: bool | list[int] = False,
+    ) -> None:
         """Attaches an SAE or Transcoder to the model.
 
         WARNING: This SAE will be permanently attached until you remove it with
@@ -150,6 +185,11 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
                 model would have produced without the SAE. This works for both SAEs
                 (where input==output hook) and transcoders (where they differ).
                 Defaults to None (uses SAE's existing setting).
+            exclude_special_tokens: If True, bypasses the SAE at special token
+                positions (BOS, EOS, PAD, SEP, decoder-start) using the model
+                tokenizer, so those positions keep their original activations.
+                Pass a list of token IDs to specify custom exclusions.
+                Defaults to False.
         """
         input_hook_alias = sae.cfg.metadata.hook_name
         output_hook_alias = sae.cfg.metadata.hook_name_out or input_hook_alias
@@ -178,6 +218,13 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
             logger.warning(f"No hook found for output {output_hook_alias}. Skipping.")
             return
 
+        # Fully detach whatever is attached under this hook name before replacing it.
+        # A transcoder sits at its output hook, so overwriting only its
+        # _acts_to_saes entry would leave it spliced into the model.
+        attached_name = self._attached_name(input_hook_alias)
+        if attached_name in self._acts_to_saes:
+            self._reset_sae(attached_name)
+
         bridge_disabled_hook_z_reshaping = False
         # Bridge hook aliases provide already-flattened (batch, pos, d_model) tensors,
         # unlike HookedTransformer's hook_z which provides (batch, pos, n_heads, d_head).
@@ -191,7 +238,11 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         effective_use_error_term = (
             use_error_term if use_error_term is not None else sae.use_error_term
         )
-        wrapper = _SAEWrapper(sae, use_error_term=effective_use_error_term)
+        wrapper = _SAEWrapper(
+            sae,
+            use_error_term=effective_use_error_term,
+            exclude_special_tokens=exclude_special_tokens,
+        )
         wrapper.bridge_disabled_hook_z_reshaping = bridge_disabled_hook_z_reshaping  # type: ignore[reportArgumentType]
 
         # For transcoders (input != output), capture input at input hook
@@ -205,11 +256,6 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
                 )
             self._transcoder_output_hooks[input_hook_alias] = output_hook_actual
 
-        # Attaching an SAE renames its hook points to their paths in this model. An
-        # SAE already attached here is being replaced, so give it its own names back.
-        if input_hook_alias in self._acts_to_saes:
-            self._acts_to_saes[input_hook_alias].sae.setup()
-
         # Store wrapper in _acts_to_saes and at output hook. The replaced HookPoint
         # stays in _hook_registry since TransformerBridge expects registry values to
         # be HookPoints and resolves hook aliases from the registry. hook_dict hides it.
@@ -217,12 +263,15 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         self._acts_to_saes[input_hook_alias] = wrapper
 
         # Register wrapper's internal hooks in the registry so they appear in cache
-        # and can be targeted by fwd_hooks
+        # and can be targeted by fwd_hooks. Like the bridge's own hook aliases, the
+        # same HookPoint is also registered under the alias path (e.g.
+        # blocks.0.hook_resid_post.hook_sae_acts_post), as HookedSAETransformer users write.
         for hook_name, hook in wrapper.named_modules():
             if isinstance(hook, HookPoint) and hook_name:
                 full_name = f"{output_hook_actual}.{hook_name}"
                 hook.name = full_name
                 self._hook_registry[full_name] = hook
+                self._hook_registry[f"{output_hook_alias}.{hook_name}"] = hook
 
     def _reset_sae(
         self, act_name: str, prev_wrapper: _SAEWrapper | None = None
@@ -257,10 +306,12 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         # Get wrapper before resetting to clean up its hooks
         wrapper = self._acts_to_saes[act_name]
 
-        # Remove wrapper's internal hooks from registry
+        # Remove wrapper's internal hooks from registry, under both names
+        output_alias = wrapper.sae.cfg.metadata.hook_name_out or act_name
         for hook_name, hook in wrapper.named_modules():
             if isinstance(hook, HookPoint) and hook_name:
                 self._hook_registry.pop(f"{output_hook}.{hook_name}", None)
+                self._hook_registry.pop(f"{output_alias}.{hook_name}", None)
 
         # Restore hook_z reshaping if it was disabled for Bridge compatibility
         sae = wrapper.sae
@@ -289,7 +340,11 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         sae.setup()
 
         if prev_wrapper is not None:
-            self.add_sae(prev_wrapper.sae, use_error_term=prev_wrapper.use_error_term)
+            self.add_sae(
+                prev_wrapper.sae,
+                use_error_term=prev_wrapper.use_error_term,
+                exclude_special_tokens=prev_wrapper.exclude_special_tokens,
+            )
 
     def reset_saes(
         self,
@@ -318,6 +373,7 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         saes: SAE[Any] | list[SAE[Any]] = [],
         reset_saes_end: bool = True,
         use_error_term: bool | None = None,
+        exclude_special_tokens: bool | list[int] = False,
         **model_kwargs: Any,
     ) -> torch.Tensor | Loss | tuple[torch.Tensor, Loss] | None:
         """Wrapper around forward pass.
@@ -333,10 +389,18 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
                 original state. Default is True.
             use_error_term: If provided, will set the use_error_term attribute
                 of all SAEs attached during this run to this value. Defaults to None.
+            exclude_special_tokens: If True, bypasses the SAE at special token
+                positions (BOS, EOS, PAD, SEP, decoder-start) using the model
+                tokenizer, so those positions keep their original activations.
+                Pass a list of token IDs to specify custom exclusions.
+                Defaults to False.
             **model_kwargs: Keyword arguments for the model forward pass
         """
         with self.saes(
-            saes=saes, reset_saes_end=reset_saes_end, use_error_term=use_error_term
+            saes=saes,
+            reset_saes_end=reset_saes_end,
+            use_error_term=use_error_term,
+            exclude_special_tokens=exclude_special_tokens,
         ):
             return self(*model_args, **model_kwargs)
 
@@ -346,6 +410,7 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         saes: SAE[Any] | list[SAE[Any]] = [],
         reset_saes_end: bool = True,
         use_error_term: bool | None = None,
+        exclude_special_tokens: bool | list[int] = False,
         return_cache_object: bool = True,
         remove_batch_dim: bool = False,
         **kwargs: Any,
@@ -366,6 +431,11 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
                 original state. Default is True.
             use_error_term: If provided, will set the use_error_term attribute
                 of all SAEs attached during this run to this value. Defaults to None.
+            exclude_special_tokens: If True, bypasses the SAE at special token
+                positions (BOS, EOS, PAD, SEP, decoder-start) using the model
+                tokenizer, so those positions keep their original activations.
+                Pass a list of token IDs to specify custom exclusions.
+                Defaults to False.
             return_cache_object: If True, returns an ActivationCache object with
                 useful methods, otherwise returns a dictionary of activations.
             remove_batch_dim: Whether to remove the batch dimension
@@ -373,7 +443,10 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
             **kwargs: Keyword arguments for the model forward pass
         """
         with self.saes(
-            saes=saes, reset_saes_end=reset_saes_end, use_error_term=use_error_term
+            saes=saes,
+            reset_saes_end=reset_saes_end,
+            use_error_term=use_error_term,
+            exclude_special_tokens=exclude_special_tokens,
         ):
             return self.run_with_cache(
                 *model_args,
@@ -387,6 +460,8 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         *model_args: Any,
         saes: SAE[Any] | list[SAE[Any]] = [],
         reset_saes_end: bool = True,
+        use_error_term: bool | None = None,
+        exclude_special_tokens: bool | list[int] = False,
         fwd_hooks: list[tuple[str | Callable[..., Any], Callable[..., Any]]] = [],
         bwd_hooks: list[tuple[str | Callable[..., Any], Callable[..., Any]]] = [],
         reset_hooks_end: bool = True,
@@ -404,6 +479,13 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
             reset_saes_end: If True, all SAEs added during this run are removed
                 at the end, and previously attached SAEs are restored to their
                 original state. Default is True.
+            use_error_term: If provided, will set the use_error_term attribute
+                of all SAEs attached during this run to this value. Defaults to None.
+            exclude_special_tokens: If True, bypasses the SAE at special token
+                positions (BOS, EOS, PAD, SEP, decoder-start) using the model
+                tokenizer, so those positions keep their original activations.
+                Pass a list of token IDs to specify custom exclusions.
+                Defaults to False.
             fwd_hooks: List of forward hooks to apply
             bwd_hooks: List of backward hooks to apply
             reset_hooks_end: Whether to reset the hooks at the end of the forward
@@ -412,7 +494,12 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
                 pass. Default is False.
             **model_kwargs: Keyword arguments for the model forward pass
         """
-        with self.saes(saes=saes, reset_saes_end=reset_saes_end):
+        with self.saes(
+            saes=saes,
+            reset_saes_end=reset_saes_end,
+            use_error_term=use_error_term,
+            exclude_special_tokens=exclude_special_tokens,
+        ):
             return self.run_with_hooks(
                 *model_args,
                 fwd_hooks=fwd_hooks,
@@ -428,6 +515,7 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         saes: SAE[Any] | list[SAE[Any]] = [],
         reset_saes_end: bool = True,
         use_error_term: bool | None = None,
+        exclude_special_tokens: bool | list[int] = False,
     ):  # type: ignore[no-untyped-def]
         """A context manager for adding temporary SAEs to the model.
 
@@ -441,6 +529,11 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
                 to their original state.
             use_error_term: If provided, will set the use_error_term attribute of
                 all SAEs attached during this run to this value. Defaults to None.
+            exclude_special_tokens: If True, bypasses the SAE at special token
+                positions (BOS, EOS, PAD, SEP, decoder-start) using the model
+                tokenizer, so those positions keep their original activations.
+                Pass a list of token IDs to specify custom exclusions.
+                Defaults to False.
         """
         saes_to_restore: list[tuple[str, _SAEWrapper | None]] = []
         if isinstance(saes, SAE):
@@ -448,13 +541,19 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         try:
             for sae in saes:
                 act_name = sae.cfg.metadata.hook_name
-                prev_wrapper = self._acts_to_saes.get(act_name, None)
+                prev_wrapper = self._acts_to_saes.get(self._attached_name(act_name))
                 saes_to_restore.append((act_name, prev_wrapper))
-                self.add_sae(sae, use_error_term=use_error_term)
+                self.add_sae(
+                    sae,
+                    use_error_term=use_error_term,
+                    exclude_special_tokens=exclude_special_tokens,
+                )
             yield self
         finally:
             if reset_saes_end:
-                for act_name, prev_wrapper in saes_to_restore:
+                # Undo in reverse order: when two of these SAEs share a hook, the later
+                # one recorded the earlier one as the SAE to put back
+                for act_name, prev_wrapper in reversed(saes_to_restore):
                     self._reset_sae(act_name, prev_wrapper)
 
     @property

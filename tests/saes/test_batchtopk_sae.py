@@ -1,4 +1,5 @@
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -11,11 +12,13 @@ from sae_lens.saes.batchtopk_sae import (
     BatchTopKTrainingSAEConfig,
 )
 from sae_lens.saes.jumprelu_sae import JumpReLUSAE
+from sae_lens.saes.matryoshka_batchtopk_sae import MatryoshkaBatchTopKTrainingSAE
 from sae_lens.saes.sae import SAE, TrainingSAE, TrainStepInput
 from tests.helpers import (
     assert_close,
     assert_not_close,
     build_batchtopk_sae_training_cfg,
+    build_matryoshka_batchtopk_sae_training_cfg,
     random_params,
     run_training_forward_pass_with_cache,
 )
@@ -212,6 +215,40 @@ def test_BatchTopK_l0_equals_k_for_various_shapes():
         assert avg_l0 == pytest.approx(
             k, abs=0.01
         ), f"Shape {shape}: expected L0={k}, got {avg_l0}"
+
+
+@pytest.mark.parametrize("use_matryoshka_aux_loss", [False, True])
+def test_MatryoshkaBatchTopKTrainingSAE_training_losses_match_flat_batch(
+    use_matryoshka_aux_loss: bool,
+) -> None:
+    sae = MatryoshkaBatchTopKTrainingSAE(
+        build_matryoshka_batchtopk_sae_training_cfg(
+            d_in=4,
+            d_sae=12,
+            k=2,
+            matryoshka_widths=[4, 8, 12],
+            use_matryoshka_aux_loss=use_matryoshka_aux_loss,
+            device="cpu",
+        )
+    )
+    sae_in = torch.randn(2, 3, sae.cfg.d_in)
+    dead_neuron_mask = torch.zeros(sae.cfg.d_sae, dtype=torch.bool)
+    dead_neuron_mask[::4] = True
+    step_input = TrainStepInput(
+        sae_in=sae_in,
+        coefficients={},
+        dead_neuron_mask=dead_neuron_mask,
+        n_training_steps=0,
+        is_logging_step=False,
+    )
+
+    flat_output = sae.training_forward_pass(
+        replace(step_input, sae_in=sae_in.flatten(0, 1))
+    )
+    output = sae.training_forward_pass(step_input)
+
+    torch.testing.assert_close(output.losses, flat_output.losses)
+    torch.testing.assert_close(output.loss, flat_output.loss)
 
 
 def test_BatchTopKTrainingSAEConfig_accepts_a_float_k():

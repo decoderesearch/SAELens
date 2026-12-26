@@ -311,9 +311,9 @@ def _encode_matching_pursuit(
 
     stop_on_residual_threshold = residual_threshold > 0
 
-    # Handle multi-dimensional inputs by flattening all but the last dimension
+    # Handle unbatched and multi-dimensional inputs by flattening all but the last dimension
     original_shape = residual.shape
-    if residual.ndim > 2:
+    if residual.ndim != 2:
         residual = residual.reshape(-1, residual.shape[-1])
 
     batch_size = residual.shape[0]
@@ -364,7 +364,7 @@ def _encode_matching_pursuit(
                     break
 
     # Reshape acts back to original shape (replacing last dimension with d_sae)
-    if len(original_shape) > 2:
+    if len(original_shape) != 2:
         acts = acts.reshape(*original_shape[:-1], acts.shape[-1])
 
     return acts

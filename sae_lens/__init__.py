@@ -1,5 +1,5 @@
 # ruff: noqa: E402
-__version__ = "6.56.17"
+__version__ = "6.59.1"
 
 import logging
 from typing import TYPE_CHECKING
@@ -17,6 +17,8 @@ from sae_lens.saes import (
     BatchTopKTrainingBSFConfig,
     BatchTopKTrainingSAE,
     BatchTopKTrainingSAEConfig,
+    BeFONDSAE,
+    BeFONDSAEConfig,
     BSFConfig,
     GatedSAE,
     GatedSAEConfig,
@@ -53,10 +55,14 @@ from sae_lens.saes import (
     TopKBSFConfig,
     TopKSAE,
     TopKSAEConfig,
+    TopKSkipTranscoder,
+    TopKSkipTranscoderConfig,
     TopKTrainingBSF,
     TopKTrainingBSFConfig,
     TopKTrainingSAE,
     TopKTrainingSAEConfig,
+    TopKTranscoder,
+    TopKTranscoderConfig,
     TrainingBSF,
     TrainingBSFConfig,
     TrainingSAE,
@@ -134,6 +140,8 @@ __all__ = [
     "AbsTopKTrainingSAE",
     "AbsTopKTrainingSAEConfig",
     "BatchTopKTrainingSAE",
+    "BeFONDSAE",
+    "BeFONDSAEConfig",
     "BatchTopKTrainingSAEConfig",
     "Transcoder",
     "TranscoderConfig",
@@ -143,6 +151,10 @@ __all__ = [
     "JumpReLUTranscoderConfig",
     "JumpReLUSkipTranscoder",
     "JumpReLUSkipTranscoderConfig",
+    "TopKTranscoder",
+    "TopKTranscoderConfig",
+    "TopKSkipTranscoder",
+    "TopKSkipTranscoderConfig",
     "MatryoshkaBatchTopKTrainingSAE",
     "MatryoshkaBatchTopKTrainingSAEConfig",
     "TemporalSAE",
@@ -212,11 +224,14 @@ register_sae_training_class(
 )
 register_sae_class("transcoder", Transcoder, TranscoderConfig)
 register_sae_class("skip_transcoder", SkipTranscoder, SkipTranscoderConfig)
+register_sae_class("topk_transcoder", TopKTranscoder, TopKTranscoderConfig)
+register_sae_class("topk_skip_transcoder", TopKSkipTranscoder, TopKSkipTranscoderConfig)
 register_sae_class("jumprelu_transcoder", JumpReLUTranscoder, JumpReLUTranscoderConfig)
 register_sae_class(
     "jumprelu_skip_transcoder", JumpReLUSkipTranscoder, JumpReLUSkipTranscoderConfig
 )
 register_sae_class("temporal", TemporalSAE, TemporalSAEConfig)
+register_sae_class("befond", BeFONDSAE, BeFONDSAEConfig)
 register_sae_class("matching_pursuit", MatchingPursuitSAE, MatchingPursuitSAEConfig)
 register_sae_training_class(
     "matching_pursuit", MatchingPursuitTrainingSAE, MatchingPursuitTrainingSAEConfig

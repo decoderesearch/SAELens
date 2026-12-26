@@ -7,6 +7,7 @@ import subprocess
 import sys
 from collections import defaultdict
 from collections.abc import Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import partial
 from importlib.metadata import PackageNotFoundError, version
@@ -31,6 +32,22 @@ from sae_lens.util import (
     get_special_token_ids,
     safe_to,
 )
+
+
+@contextmanager
+def _disable_error_term(sae: SAE[Any]):
+    """Temporarily disable the SAE's built-in error term during evaluation.
+
+    Directly mutates ``_use_error_term`` (rather than the deprecated property)
+    so evaluation measures the SAE's true reconstruction without emitting
+    spurious deprecation warnings.
+    """
+    prev = sae._use_error_term
+    sae._use_error_term = False
+    try:
+        yield
+    finally:
+        sae._use_error_term = prev
 
 
 def get_library_version() -> str:
@@ -214,8 +231,6 @@ def run_evals(
                     ],
                 }
             )
-
-        activation_store.reset_input_dataset()
 
     if compute_sparsity_variance_metrics:
         sparsity_variance_metrics, feature_metrics = get_sparsity_and_variance_metrics(
@@ -535,7 +550,8 @@ def get_sparsity_and_variance_metrics(
         # TemporalSAE adds codes predicted from context that decode() can't see
         sae_input = original_act_scaled.to(sae.device)
         sae_feature_activations = sae.encode(sae_input)
-        sae_out_scaled = sae(sae_input).to(original_act_scaled.device)
+        with _disable_error_term(sae):
+            sae_out_scaled = sae(sae_input).to(original_act_scaled.device)
         if sae_feature_activations.is_sparse:
             sae_feature_activations = sae_feature_activations.to_dense()
         del cache
@@ -730,7 +746,8 @@ def get_recons_loss(
 
         # forward() rather than decode(encode()) so architectures that add terms
         # in forward() (e.g. TemporalSAE's predicted codes) are reconstructed fully
-        new_activations = sae(scaled_activations).to(activations.dtype)
+        with _disable_error_term(sae):
+            new_activations = sae(scaled_activations).to(activations.dtype)
 
         # Unscale if activations were scaled prior to going into the SAE
         new_activations = activation_scaler.unscale(new_activations)
@@ -974,13 +991,16 @@ def run_evaluations(args: argparse.Namespace) -> list[dict[str, Any]]:
     )
 
 
-def replace_nans_with_negative_one(obj: Any) -> Any:
+def replace_non_finite_with_none(obj: Any) -> Any:
+    # NaN and +/-inf are not valid JSON. They become null rather than a number
+    # such as -1, which is a plausible value for several metrics
+    # (e.g. ce_loss_score, kl_div_score, explained_variance, cossim).
     if isinstance(obj, dict):
-        return {k: replace_nans_with_negative_one(v) for k, v in obj.items()}
+        return {k: replace_non_finite_with_none(v) for k, v in obj.items()}
     if isinstance(obj, list):
-        return [replace_nans_with_negative_one(item) for item in obj]
-    if isinstance(obj, float) and math.isnan(obj):
-        return -1
+        return [replace_non_finite_with_none(item) for item in obj]
+    if isinstance(obj, float) and not math.isfinite(obj):
+        return None
     return obj
 
 
@@ -990,10 +1010,8 @@ def process_results(
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
 
-    # Replace NaNs with -1 in each result
-    cleaned_results = [
-        replace_nans_with_negative_one(result) for result in eval_results
-    ]
+    # Replace NaNs and infinities with None (null in JSON) in each result
+    cleaned_results = [replace_non_finite_with_none(result) for result in eval_results]
 
     # Save individual JSON files
     for result in cleaned_results:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import tempfile
 from collections.abc import Iterable
+from itertools import islice
 from math import ceil
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 import torch
-from datasets import Array2D, Dataset, Features, Sequence, Value
+from datasets import Array2D, Dataset, Features, IterableDataset, Sequence, Value
 from safetensors.torch import load_file
 from transformers import AutoTokenizer
 
@@ -900,6 +901,106 @@ def test_cached_activations_store_resumes_from_the_checkpointed_row(tmp_path: Pa
     torch.testing.assert_close(expected_acts, torch.tensor([[4.0], [4.0]]))
     torch.testing.assert_close(resumed_acts, expected_acts)
     torch.testing.assert_close(resumed_token_ids, expected_token_ids)
+
+
+@pytest.fixture(params=[False, True], ids=["map-style", "streaming"])
+def pretokenized_store(request: pytest.FixtureRequest) -> ActivationsStore:
+    dataset = Dataset.from_dict({"tokens": [[i, i + 1] for i in range(0, 32, 2)]})
+    model = HookedRootModule()
+    model.register_parameter("dummy", torch.nn.Parameter(torch.empty(0)))
+    cfg = build_runner_cfg(
+        streaming=request.param,
+        context_size=2,
+        d_in=1,
+        training_tokens=16,
+        store_batch_size_prompts=2,
+        train_batch_size_tokens=1,
+        n_sequences_in_buffer=2,
+        activations_mixing_fraction=0.0,
+    )
+    return ActivationsStore.from_config(
+        model,
+        cfg,
+        override_dataset=dataset.to_iterable_dataset() if cfg.streaming else dataset,
+    )
+
+
+def test_reset_input_dataset_replays_tokens(pretokenized_store: ActivationsStore):
+    first_batch = pretokenized_store.get_batch_tokens()
+    pretokenized_store.get_batch_tokens()
+    assert pretokenized_store.n_dataset_processed > 0
+
+    pretokenized_store.reset_input_dataset()
+
+    torch.testing.assert_close(pretokenized_store.get_batch_tokens(), first_batch)
+    assert pretokenized_store.state_dict()["n_dataset_processed"].item() == 1
+
+
+def test_shuffle_input_dataset_restarts_token_iterator(
+    pretokenized_store: ActivationsStore,
+):
+    for seed in (42, 7):
+        dataset = pretokenized_store.dataset
+        assert isinstance(dataset, (Dataset, IterableDataset))
+        if isinstance(dataset, IterableDataset):
+            shuffled = dataset.shuffle(seed=seed, buffer_size=8)
+        else:
+            shuffled = dataset.shuffle(seed=seed)
+        expected = torch.stack(
+            [torch.as_tensor(row["tokens"]) for row in islice(shuffled, 2)]
+        )
+
+        pretokenized_store.shuffle_input_dataset(seed=seed, buffer_size=8)
+
+        torch.testing.assert_close(pretokenized_store.get_batch_tokens(), expected)
+        assert pretokenized_store.n_dataset_processed == 1
+
+
+@pytest.mark.parametrize("operation", ["reset", "shuffle"])
+def test_reset_or_shuffle_input_dataset_discards_buffered_activations(
+    pretokenized_store: ActivationsStore,
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+):
+    monkeypatch.setattr(
+        pretokenized_store,
+        "get_activations",
+        lambda tokens: tokens.float().unsqueeze(-1),
+    )
+    torch.testing.assert_close(pretokenized_store.next_batch(), torch.tensor([[0.0]]))
+    old_loader = pretokenized_store._dataloader
+
+    if operation == "reset":
+        pretokenized_store.reset_input_dataset()
+    else:
+        pretokenized_store.shuffle_input_dataset(seed=42, buffer_size=8)
+
+    dataset = pretokenized_store.dataset
+    assert isinstance(dataset, (Dataset, IterableDataset))
+    first_token = next(iter(dataset))["tokens"][0]
+    torch.testing.assert_close(
+        pretokenized_store.next_batch(), torch.tensor([[float(first_token)]])
+    )
+    assert pretokenized_store._dataloader is not old_loader
+
+
+def test_reset_input_dataset_preserves_cached_activations_dataloader(
+    pretokenized_store: ActivationsStore,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(
+        pretokenized_store,
+        "get_activations",
+        lambda tokens: tokens.float().unsqueeze(-1),
+    )
+    pretokenized_store.next_batch()
+    old_loader = pretokenized_store._dataloader
+    assert old_loader is not None
+    pretokenized_store.cached_activation_dataset = Dataset.from_dict({"x": [0]})
+
+    pretokenized_store.reset_input_dataset()
+
+    assert pretokenized_store._dataloader is old_loader
 
 
 def test_activations_store_llm_batch_contains_token_ids(ts_model: HookedTransformer):

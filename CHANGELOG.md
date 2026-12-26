@@ -1,5 +1,101 @@
 # CHANGELOG
 
+## v6.59.1 (2026-12-22)
+
+### Build
+
+* build: write the sdist in pax tar format by bumping uv_build to 0.14 (#863) ([`e8d0e57`](https://github.com/decoderesearch/SAELens/commit/e8d0e576cae52b1d84f031432b676af7111170a6))
+
+### Fix
+
+* fix: scale BeFOND activations by decoder norm, with a unit-norm W_dec (#864) ([`abca859`](https://github.com/decoderesearch/SAELens/commit/abca8596b254529b1f0dd81048b8555b15f01e51))
+
+## v6.59.0 (2026-12-22)
+
+### Feature
+
+* feat: add inference support for BeFOND SAEs (#839) ([`69c47eb`](https://github.com/decoderesearch/SAELens/commit/69c47ebd96f3f77111f883999693c51aa1f92db7))
+
+## v6.58.1 (2026-12-22)
+
+### Fix
+
+* fix: restart iterable_sequences in ActivationsStore reset_input_dataset and shuffle_input_dataset (#853) ([`326fb78`](https://github.com/decoderesearch/SAELens/commit/326fb78977861c90c732e138cb45c4d4f02c8b92))
+
+* fix: make loaded SAE weights contiguous (#862) ([`eb0a5ae`](https://github.com/decoderesearch/SAELens/commit/eb0a5ae0a2bdf3e26bc976360410bed72b221c31))
+
+* fix: treat an alias and its resolved name as the same hook in SAETransformerBridge (#859) ([`0297268`](https://github.com/decoderesearch/SAELens/commit/0297268bc238764579a55ff0ccbb99db2988352c))
+
+## v6.58.0 (2026-12-22)
+
+### Feature
+
+* feat: add TopK transcoder and TopK skip transcoder (#854) ([`38a8582`](https://github.com/decoderesearch/SAELens/commit/38a85824f2f32055cc0e5b937094786ab0765365))
+
+### Fix
+
+* fix: write non-finite eval metrics as null instead of -1 (#857) ([`e9dc5ec`](https://github.com/decoderesearch/SAELens/commit/e9dc5ecbe6b00c0d7646081cdea8bdb3ddafe717))
+
+* fix(evals): temporarily disable SAE _use_error_term during evaluation (#852) ([`727f0fc`](https://github.com/decoderesearch/SAELens/commit/727f0fcb09e90704e7e65854a5973a509a70256d))
+
+* fix: subtract b_dec when loading sparsify SAEs (#861) ([`44ce505`](https://github.com/decoderesearch/SAELens/commit/44ce50506826e44ab46ce8926c00c43119ccd204))
+
+## v6.57.4 (2026-12-22)
+
+### Fix
+
+* fix: read Gemma Scope 2 transcoder input after the pre-MLP norm (#860) ([`54c5005`](https://github.com/decoderesearch/SAELens/commit/54c500581debc0431b1b5339972d89853cf638e8))
+
+* fix: accept unbatched 1D inputs in MatchingPursuit SAEs (#858) ([`bba7a24`](https://github.com/decoderesearch/SAELens/commit/bba7a24fb21b68b4069eba0120bec14a9825a56e))
+
+### Test
+
+* test: memoize HF hub metadata calls per test worker to stay under HF&#39;s rate limit (#851) ([`bd7856a`](https://github.com/decoderesearch/SAELens/commit/bd7856ab7a116b706f06e5a5a5a7cd1376bbc9d7))
+
+## v6.57.3 (2026-12-22)
+
+### Fix
+
+* fix(saes): apply reshape_fn_out in MatryoshkaBatchTopKTrainingSAE for hook_z (#856) ([`179d779`](https://github.com/decoderesearch/SAELens/commit/179d779015c16595f5a3967391fca8d567fc6fe2))
+
+## v6.57.2 (2026-12-17)
+
+### Chore
+
+* chore: Add Claude Code review workflow for pull requests (#850) ([`d5bd859`](https://github.com/decoderesearch/SAELens/commit/d5bd85999c5876e7e68812b1258ef5085e6fd34f))
+
+### Fix
+
+* fix: keep SAE dtype and device in sync after half(), cuda() and other Module casts (#848) ([`fa8e83d`](https://github.com/decoderesearch/SAELens/commit/fa8e83da60aaa8177fc26e7f557dad42567b8675))
+
+* fix: accept alias names for SAE hook points on SAETransformerBridge (#845) ([`c407b2e`](https://github.com/decoderesearch/SAELens/commit/c407b2ed492244d4aeb942d096189db703761472))
+
+* fix: fully detach the old SAE or transcoder when add_sae replaces it (#849) ([`47d01c4`](https://github.com/decoderesearch/SAELens/commit/47d01c47645aecd30fd51b846fc96937fb06a3f6))
+
+* fix: avoid NaN in constant_norm_rescale for zero-norm inputs (#847) ([`227507c`](https://github.com/decoderesearch/SAELens/commit/227507c8ea97a8950fd8986491e5f9209233335e))
+
+* fix(saes): slice feature axis with ellipsis in MatryoshkaBatchTopKTrainingSAE (#846) ([`c5e7288`](https://github.com/decoderesearch/SAELens/commit/c5e72888586b9e58d6796f6c9f0e874bd971fcd5))
+
+## v6.57.1 (2026-12-12)
+
+### Fix
+
+* fix: increment n_training_steps before periodic checkpointing (#841) ([`d2a5d58`](https://github.com/decoderesearch/SAELens/commit/d2a5d58cb5e43eed6b0f4e658940e52b7465cc68))
+
+## v6.57.0 (2026-12-12)
+
+### Documentation
+
+* docs: make the custom SAE guide&#39;s code examples run (#840) ([`97bbac4`](https://github.com/decoderesearch/SAELens/commit/97bbac4cb92e273b25757ef812070d1b584e5e45))
+
+### Feature
+
+* feat: support exclude_special_tokens in SAETransformerBridge (#843) ([`c740c21`](https://github.com/decoderesearch/SAELens/commit/c740c21812566b9aeda3c8d4a07c4a37dc829123))
+
+### Fix
+
+* fix: ignore zero activations in sparse hierarchy_modifier (#842) ([`98fb547`](https://github.com/decoderesearch/SAELens/commit/98fb5472122c8b1e16ef9e973a5323690bf92cd9))
+
 ## v6.56.17 (2026-12-09)
 
 ### Fix
