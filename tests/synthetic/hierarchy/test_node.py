@@ -1,6 +1,6 @@
 import pytest
 
-from sae_lens.synthetic import HierarchyNode
+from sae_lens.synthetic import Hierarchy, HierarchyNode
 
 
 def test_HierarchyNode_simple_construction():
@@ -19,6 +19,30 @@ def test_HierarchyNode_with_children():
     assert len(root.children) == 2
     assert child1.feature_index == 1
     assert child2.feature_index == 2
+
+
+def test_HierarchyNode_from_dict_rejects_unknown_keys():
+    # a nested {parent: {child: {}}} dict used to load as an empty node
+    with pytest.raises(ValueError, match="Unknown keys"):
+        HierarchyNode.from_dict({0: {1: {3: {}}, 2: {}}})  # type: ignore
+
+    with pytest.raises(ValueError, match="feature_idx"):
+        HierarchyNode.from_dict({"feature_index": 0, "children": [{"feature_idx": 1}]})
+
+
+def test_HierarchyNode_from_dict_reads_nodes_written_by_Hierarchy_to_dict():
+    root = HierarchyNode(
+        feature_index=0,
+        children=[HierarchyNode(feature_index=1, feature_id="child")],
+        feature_id="root",
+    )
+    node_dict = Hierarchy(roots=[root], modifier=None).to_dict()["roots"][0]
+
+    restored = HierarchyNode.from_dict(node_dict)
+    assert restored.feature_index == 0
+    assert restored.feature_id == "root"
+    assert restored.children[0].feature_index == 1
+    assert restored.children[0].feature_id == "child"
 
 
 def test_HierarchyNode_from_dict():
