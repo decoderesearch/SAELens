@@ -71,6 +71,8 @@ Folding is not supported for every architecture, so the flag defaults to `False`
 Requesting a fold on an SAE that does not support it raises `NotImplementedError`. This
 includes TopK SAEs without `rescale_acts_by_decoder_norm` and matching pursuit SAEs,
 where rescaling activations could change which features are selected.
+Block-sparse featurizers (BSFs) fold each decoder block to unit Frobenius norm, which
+keeps the relative norms of the latents inside a block, and so which blocks fire.
 
 ## Running SAEs Directly
 
