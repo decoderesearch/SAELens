@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## v6.60.0 (2026-12-26)
+
+### Feature
+
+* feat: add Inkling 2 Mini SAEs to the pretrained SAE list (#878) ([`08c1e72`](https://github.com/decoderesearch/SAELens/commit/08c1e728992845fb991763da6583a0e1f772b2c6))
+
+### Fix
+
+* fix: reject unknown keys in HierarchyNode.from_dict and correct the docs example (#870) ([`5308993`](https://github.com/decoderesearch/SAELens/commit/5308993e32775040a1a7dc4bc4d080f0093096ec))
+
+* fix: pick the mutual exclusion winner uniformly on the sparse path (#868) ([`7883a7e`](https://github.com/decoderesearch/SAELens/commit/7883a7ec899759ccee5ef1ef584ee60a8a220eb0))
+
+* fix: don&#39;t deep-copy the evaluator in MultiSAETrainingRunnerConfig.to_dict (#866) ([`b285e51`](https://github.com/decoderesearch/SAELens/commit/b285e511eb7e5263089465ff3b1d62e286db6024))
+
+* fix(config): raise ValueError when CacheActivationsRunnerConfig buffer is smaller than one batch (#867) ([`200feb7`](https://github.com/decoderesearch/SAELens/commit/200feb70997902802a2d4b53cc88533fb43a9d20))
+
+* fix: list dataset repos as datasets in the HF sync check (#877) ([`2246072`](https://github.com/decoderesearch/SAELens/commit/2246072be4562f4d46cb8347a3b42d0061ce2000))
+
 ## v6.59.1 (2026-12-22)
 
 ### Build
