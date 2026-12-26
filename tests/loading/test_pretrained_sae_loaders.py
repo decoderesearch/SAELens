@@ -47,6 +47,7 @@ from sae_lens.loading.pretrained_sae_loaders import (
     get_qwen_scope_config_from_hf,
     get_sparsify_config_from_disk,
     get_sparsify_config_from_hf,
+    handle_config_defaulting,
     handle_pre_6_0_config,
     llama_scope_r1_distill_sae_huggingface_loader,
     llama_scope_sae_huggingface_loader,
@@ -965,7 +966,6 @@ def test_load_sae_config_from_huggingface_mwhanna_transcoder():
 
 
 def test_get_deepseek_r1_config_from_hf():
-    """Test that the DeepSeek R1 config is generated correctly."""
     cfg = get_deepseek_r1_config_from_hf(
         repo_id="some/repo",
         folder_name="DeepSeek-R1-Distill-Llama-8B-SAE-l19.pt",
@@ -979,6 +979,7 @@ def test_get_deepseek_r1_config_from_hf():
         "dtype": "bfloat16",
         "context_size": 1024,
         "model_name": "deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
+        "tl_base_model_name": "meta-llama/Llama-3.1-8B",
         "hook_name": "blocks.19.hook_resid_post",
         "hook_head_index": None,
         "prepend_bos": True,
@@ -1263,7 +1264,6 @@ def test_get_goodfire_huggingface_loader_with_mocked_download(
 
 
 def test_get_llama_scope_r1_distill_config_from_hf():
-    """Test that the Llama Scope R1 Distill config is generated correctly."""
     cfg = get_llama_scope_r1_distill_config_from_hf(
         repo_id="fnlp/Llama-Scope-R1-Distill",
         folder_name="800M-Slimpajama-0-OpenR1-Math-220k/L5R",
@@ -1278,7 +1278,8 @@ def test_get_llama_scope_r1_distill_config_from_hf():
         "d_sae": 4096 * 8,  # Expansion factor
         "dtype": "float32",
         "device": "cpu",
-        "model_name": "meta-llama/Llama-3.1-8B",
+        "model_name": "deepseek-ai/DeepSeek-R1-Distill-Llama-8B",
+        "tl_base_model_name": "meta-llama/Llama-3.1-8B",
         "hook_name": "blocks.5.hook_resid_post",
         "hook_head_index": None,
         "activation_fn": "relu",
@@ -1293,6 +1294,67 @@ def test_get_llama_scope_r1_distill_config_from_hf():
     }
 
     assert cfg == expected_cfg
+
+
+def test_llama_scope_r1_distill_preserves_model_and_tl_base_model_name_round_trip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    d_in = 16
+    expansion_factor = 4
+    d_sae = d_in * expansion_factor
+
+    config_dir = tmp_path / "800M-Slimpajama-0-OpenR1-Math-220k" / "L5R"
+    config_dir.mkdir(parents=True)
+    with open(config_dir / "config.json", "w") as f:
+        json.dump(
+            {
+                "d_model": d_in,
+                "expansion_factor": expansion_factor,
+                "hook_point_in": "blocks.5.hook_resid_post",
+            },
+            f,
+        )
+
+    state_dict_raw = {
+        "encoder.weight": torch.randn(d_sae, d_in),
+        "encoder.bias": torch.randn(d_sae),
+        "decoder.weight": torch.randn(d_in, d_sae),
+        "decoder.bias": torch.randn(d_in),
+        "log_jumprelu_threshold": torch.randn(d_sae),
+    }
+    safetensors_path = config_dir / "sae_weights.safetensors"
+    save_file(state_dict_raw, str(safetensors_path))
+
+    def mock_hf_hub_download(*args: Any, **kwargs: Any) -> str:  # noqa: ARG001
+        filename = args[1] if len(args) >= 2 else kwargs.get("filename", "")
+        if "config.json" in filename:
+            return str(config_dir / "config.json")
+        return str(safetensors_path)
+
+    monkeypatch.setattr(
+        "sae_lens.loading.pretrained_sae_loaders.hf_hub_download", mock_hf_hub_download
+    )
+
+    cfg_dict, state_dict, _ = llama_scope_r1_distill_sae_huggingface_loader(
+        repo_id="fnlp/Llama-Scope-R1-Distill",
+        folder_name="800M-Slimpajama-0-OpenR1-Math-220k/L5R",
+        device="cpu",
+    )
+    defaulted_cfg = handle_config_defaulting(cfg_dict)
+    sae = SAE.from_dict(defaulted_cfg)
+    sae.load_state_dict(state_dict)
+
+    assert sae.cfg.metadata.model_name == "deepseek-ai/DeepSeek-R1-Distill-Llama-8B"
+    assert sae.cfg.metadata.tl_base_model_name == "meta-llama/Llama-3.1-8B"
+
+    saved_dir = tmp_path / "saved_sae"
+    sae.save_model(saved_dir)
+    reloaded = SAE.load_from_disk(saved_dir)
+
+    assert (
+        reloaded.cfg.metadata.model_name == "deepseek-ai/DeepSeek-R1-Distill-Llama-8B"
+    )
+    assert reloaded.cfg.metadata.tl_base_model_name == "meta-llama/Llama-3.1-8B"
 
 
 def test_get_llama_scope_r1_distill_config_with_overrides():
