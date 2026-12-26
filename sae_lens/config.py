@@ -611,6 +611,15 @@ class CacheActivationsRunnerConfig:
                 f"({self.training_tokens}). Please reduce context_size or increase training_tokens."
             )
 
+        if self.n_tokens_in_buffer == 0:
+            raise ValueError(
+                f"buffer_size_gb ({self.buffer_size_gb}) is too small to hold one batch of "
+                f"model_batch_size ({self.model_batch_size}) x context_size "
+                f"({self.sliced_context_size}) = {self.n_tokens_in_batch} tokens "
+                f"({self.n_tokens_in_batch * self.bytes_per_token} bytes). "
+                "Increase buffer_size_gb or reduce model_batch_size."
+            )
+
         if self.new_cached_activations_path is None:
             self.new_cached_activations_path = _default_cached_activations_path(  # type: ignore
                 self.dataset_path, self.model_name, self.hook_name, None

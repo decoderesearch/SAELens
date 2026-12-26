@@ -43689,3 +43689,27 @@ gemma-2-2b-res-befond-50m:
     path: gemma-2-2b/layer-12/width-131072/seed-0/run-3ce67ab4/checkpoints/step-00012207.safetensors
   - id: layer_12/width_524k
     path: gemma-2-2b/layer-12/width-524288/seed-0/run-rjgli0uo/checkpoints/step-00012207.safetensors
+inkling-2-mini-saes:
+  conversion_func: null
+  links:
+    dashboards: https://www.neuronpedia.org/inkling-2-mini
+    model: https://huggingface.co/thinkingmachines/Inkling-2-Mini
+    publication: https://www.neuronpedia.org/blog/looped-transformers
+  model: thinkingmachines/Inkling-2-Mini
+  repo_id: neuronpedia/inkling-2-mini-saes
+  saes:
+  - id: blocks.24.mlp.hook_in
+    l0: 68.3
+    neuronpedia: inkling-2-mini/24-mlpin-matryoshka-32k
+    path: mlpin-matryoshka-32k/layer_24
+    variance_explained: 0.591
+  - id: blocks.35.hook_resid_post
+    l0: 66.4
+    neuronpedia: inkling-2-mini/35-residpost-matryoshka-32k
+    path: residpost-matryoshka-32k/layer_35
+    variance_explained: 0.667
+  - id: blocks.36.mlp.hook_in
+    l0: 68.5
+    neuronpedia: inkling-2-mini/36-mlpin-matryoshka-32k
+    path: mlpin-matryoshka-32k/layer_36
+    variance_explained: 0.619

@@ -1,9 +1,12 @@
+import runpy
 from collections import Counter
 from importlib.resources import files
+from pathlib import Path
 
 import pandas as pd
 import pytest
 import yaml
+from huggingface_hub import HfApi
 
 from sae_lens.loading.pretrained_saes_directory import (
     PretrainedSAELookup,
@@ -13,6 +16,8 @@ from sae_lens.loading.pretrained_saes_directory import (
     get_releases_for_repo_id,
     get_repo_id_and_folder_name,
 )
+
+SYNC_SCRIPT_PATH = Path(__file__).parents[2] / "scripts" / "huggingface_sae_sync.py"
 
 
 def test_get_pretrained_saes_directory():
@@ -163,6 +168,35 @@ def test_get_pretrained_saes_directory_saes_map_paths_are_all_str():
         if not isinstance(path, str)
     ]
     assert non_str_paths == []
+
+
+def test_huggingface_sae_sync_script_checks_dataset_repos(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+):
+    dataset_repo_id = "principled-adaptation-lab/befond-checkpoints"
+    release = get_pretrained_saes_directory()["gemma-2-2b-res-befond-50m"]
+    missing_path, *present_paths = release.saes_map.values()
+
+    def list_repo_files(
+        _self: HfApi,
+        repo_id: str,
+        *,
+        repo_type: str | None = None,
+    ) -> list[str]:
+        if repo_id != dataset_repo_id:
+            return []
+        # like the Hub, only find the repo under its own repo type
+        if repo_type != "dataset":
+            raise ValueError(f"No {repo_type or 'model'} repo named {repo_id}")
+        return present_paths
+
+    monkeypatch.setattr(HfApi, "list_repo_files", list_repo_files)
+    runpy.run_path(str(SYNC_SCRIPT_PATH))
+
+    reported = capfd.readouterr().out.splitlines()
+    assert [line for line in reported if line.startswith(dataset_repo_id)] == [
+        f"{dataset_repo_id}  {missing_path}"
+    ]
 
 
 def test_pretrained_saes_yaml_sae_entries_have_known_keys_and_unique_ids():

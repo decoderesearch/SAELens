@@ -334,6 +334,35 @@ def test_multi_sae_runner_config_n_batches_in_buffer_deprecated_usage():
     assert record[0].filename == __file__
 
 
+class _UncopyableEvaluator:
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+
+    def __call__(
+        self, _sae: TrainingSAE[Any], _data_view: Any, _scaler: Any
+    ) -> dict[str, float]:
+        return {}
+
+
+def test_multi_sae_runner_config_to_dict_does_not_copy_the_evaluator():
+    def build_cfg(evaluator: PerSAEEvaluator | None) -> MultiSAETrainingRunnerConfig:
+        return MultiSAETrainingRunnerConfig(
+            saes={"a": StandardTrainingSAEConfig(d_in=64, d_sae=32)},
+            hook_names="blocks.0.hook_mlp_out",
+            checkpoint_path=None,
+            logger=LoggingConfig(log_to_wandb=False),
+            evaluator=evaluator,
+        )
+
+    evaluator = _UncopyableEvaluator()
+    cfg = build_cfg(evaluator)
+    cfg_dict = cfg.to_dict()
+
+    assert "evaluator" not in cfg_dict
+    assert cfg_dict == build_cfg(None).to_dict()
+    assert cfg.evaluator is evaluator
+
+
 def test_multi_sae_runner_config_accepts_per_sae_hook_head_indices_dict(
     ts_model: HookedTransformer,
 ):

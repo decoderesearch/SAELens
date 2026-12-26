@@ -335,6 +335,25 @@ def test_load_activations_store_with_nonexistent_dataset(tmp_path: Path):
         ActivationsStore.from_config(model, cfg)
 
 
+def test_cache_activations_runner_config_rejects_buffer_smaller_than_one_batch(
+    tmp_path: Path,
+):
+    # one batch is 16 * 8 = 128 tokens (262144 bytes); this buffer holds only 48 tokens
+    with pytest.raises(ValueError, match="buffer_size_gb"):
+        CacheActivationsRunnerConfig(
+            new_cached_activations_path=str(tmp_path),
+            dataset_path="chanind/c4-10k-mini-tokenized-16-ctx-gelu-1l-tests",
+            model_name="gelu-1l",
+            hook_name="blocks.0.hook_mlp_out",
+            d_in=512,
+            training_tokens=1024,
+            model_batch_size=16,
+            context_size=8,
+            buffer_size_gb=1e-4,
+            device="cpu",
+        )
+
+
 def test_cache_activations_runner_with_nonempty_directory(tmp_path: Path):
     # Create a file to make the directory non-empty
     with open(tmp_path / "some_file.txt", "w") as f:

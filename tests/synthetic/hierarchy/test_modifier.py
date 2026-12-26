@@ -1336,6 +1336,29 @@ class TestHierarchyModifierSparseCOO:
         active_children = (dense_result[0, 1:3] > 0).sum()
         assert active_children == 1
 
+    def test_sparse_mutual_exclusion_picks_winner_uniformly_in_large_batches(self):
+        siblings = [HierarchyNode(feature_index=i) for i in range(4)]
+        root = HierarchyNode(
+            feature_index=None, children=siblings, mutually_exclusive_children=True
+        )
+        modifier = hierarchy_modifier([root])
+
+        # All four siblings are active in every sample, so every sample is a conflict
+        batch_size = 300_000
+        indices = torch.cartesian_prod(torch.arange(batch_size), torch.arange(4)).T
+        sparse_input = torch.sparse_coo_tensor(
+            indices, torch.ones(batch_size * 4), size=(batch_size, 4)
+        )
+
+        result = modifier(sparse_input).coalesce()
+
+        wins = torch.bincount(result.indices()[1], minlength=4)
+        assert wins.sum() == batch_size
+        # 0.005 is over 6 standard errors of a sibling's share at this batch size
+        torch.testing.assert_close(
+            wins / batch_size, torch.full((4,), 0.25), atol=0.005, rtol=0
+        )
+
     def test_sparse_explicit_zero_parent_deactivates_children(self):
         root = HierarchyNode(feature_index=0, children=[HierarchyNode(feature_index=1)])
         modifier = hierarchy_modifier([root])

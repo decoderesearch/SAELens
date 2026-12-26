@@ -18,6 +18,7 @@ class PretrainedSAELookup:
     neuronpedia_id: dict[str, str]
     norm_scaling_factor: dict[str, float]
     config_overrides: dict[str, str] | dict[str, dict[str, str | bool | int]] | None
+    repo_type: str | None = None  # None means a HuggingFace model repo
 
 
 @cache
@@ -59,6 +60,7 @@ def get_pretrained_saes_directory() -> dict[str, PretrainedSAELookup]:
                 neuronpedia_id=neuronpedia_id_map,
                 norm_scaling_factor=norm_scaling_factor_map,
                 config_overrides=value.get("config_overrides"),
+                repo_type=value.get("repo_type"),
             )
     return directory
 
