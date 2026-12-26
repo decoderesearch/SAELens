@@ -902,6 +902,7 @@ def test_run_evaluations(
         output_dir=mock_args.output_dir,
         verbose=mock_args.verbose,
         dataset_trust_remote_code=mock_args.dataset_trust_remote_code,
+        compute_metrics=[],
     )
     assert result == [{"test": "result"}]
 
@@ -2164,6 +2165,56 @@ def test_run_evals_cli(tmp_path: Path):
         assert (
             eval_results[0]["metrics"]["model_performance_preservation"][metric] > 0.1
         )
+
+
+@pytest.mark.parametrize(
+    ("flags", "expected"),
+    [
+        (
+            [],
+            {
+                "compute_kl",
+                "compute_ce_loss",
+                "compute_l2_norms",
+                "compute_sparsity_metrics",
+                "compute_variance_metrics",
+                "compute_featurewise_density_statistics",
+                "compute_featurewise_weight_based_metrics",
+            },
+        ),
+        (["--compute_kl"], {"compute_kl"}),
+        (
+            ["--compute_l2_norms", "--compute_sparsity_metrics"],
+            {"compute_l2_norms", "compute_sparsity_metrics"},
+        ),
+    ],
+)
+@patch("sae_lens.evals.run_evals")
+@patch("sae_lens.evals.ActivationsStore", MagicMock())
+@patch("sae_lens.evals.load_model", MagicMock())
+@patch("sae_lens.evals.SAE")
+@patch("sae_lens.evals.get_saes_from_regex")
+def test_run_evals_cli_computes_only_the_requested_metrics(
+    mock_get_saes_from_regex: MagicMock,
+    mock_sae: MagicMock,
+    mock_run_evals: MagicMock,
+    flags: list[str],
+    expected: set[str],
+    tmp_path: Path,
+):
+    mock_get_saes_from_regex.return_value = [("release1", "sae1", 0.8, 10)]
+    mock_sae.from_pretrained.return_value.cfg.to_dict.return_value = {}
+    mock_run_evals.return_value = ({}, {})
+
+    run_evals_cli(["release1", "sae1", "--output_dir", str(tmp_path), *flags])
+
+    eval_config = mock_run_evals.call_args.kwargs["eval_config"]
+    computed = {
+        name
+        for name, value in vars(eval_config).items()
+        if name.startswith("compute_") and value
+    }
+    assert computed == expected
 
 
 def _original_kl(original_logits: torch.Tensor, new_logits: torch.Tensor):
