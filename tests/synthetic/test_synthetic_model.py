@@ -1,3 +1,4 @@
+import copy
 import logging
 import tempfile
 from pathlib import Path
@@ -6,9 +7,11 @@ from typing import Any
 import pytest
 import torch
 from huggingface_hub.utils import EntryNotFoundError
+from safetensors.torch import load_file, save_file
 
 import sae_lens.synthetic.synthetic_model as synthetic_model_module
 from sae_lens.synthetic import (
+    ActivationGenerator,
     ConstantFiringProbabilityConfig,
     ExponentialMagnitudeConfig,
     FoldedNormalMagnitudeConfig,
@@ -22,6 +25,7 @@ from sae_lens.synthetic import (
     SyntheticModelConfig,
     ZipfianFiringProbabilityConfig,
 )
+from tests.helpers import assert_close
 
 
 def test_synthetic_model_config_default_values():
@@ -355,6 +359,127 @@ def test_synthetic_model_to_device():
     assert model.device == "cpu"
     samples = model.sample(10)
     assert samples.device.type == "cpu"
+
+
+def _unseeded_random_model() -> SyntheticModel:
+    return SyntheticModel(
+        SyntheticModelConfig(
+            num_features=32,
+            hidden_dim=16,
+            firing_probability=RandomFiringProbabilityConfig(
+                max_prob=0.9, min_prob=0.1
+            ),
+            std_firing_magnitudes=FoldedNormalMagnitudeConfig(mean=0.5, std=0.1),
+            mean_firing_magnitudes=FoldedNormalMagnitudeConfig(mean=2.0, std=0.5),
+            correlation=LowRankCorrelationConfig(rank=4),
+        )
+    )
+
+
+def _assert_same_firing_stats(
+    actual: ActivationGenerator, expected: ActivationGenerator
+) -> None:
+    assert_close(actual.firing_probabilities, expected.firing_probabilities)
+    assert_close(actual.std_firing_magnitudes, expected.std_firing_magnitudes)
+    assert_close(actual.mean_firing_magnitudes, expected.mean_firing_magnitudes)
+
+
+def test_synthetic_model_save_load_keeps_random_firing_stats_without_a_seed(
+    tmp_path: Path,
+):
+    model = _unseeded_random_model()
+    model.save(tmp_path)
+    loaded = SyntheticModel.load_from_disk(tmp_path)
+
+    _assert_same_firing_stats(loaded.activation_generator, model.activation_generator)
+
+
+def test_synthetic_model_with_correlation_fires_at_saved_probabilities_after_loading(
+    tmp_path: Path,
+):
+    model = SyntheticModel(
+        SyntheticModelConfig(
+            num_features=32,
+            hidden_dim=16,
+            firing_probability=RandomFiringProbabilityConfig(
+                max_prob=0.9, min_prob=0.1
+            ),
+            correlation=LowRankCorrelationConfig(rank=4),
+        )
+    )
+    model.save(tmp_path)
+    loaded = SyntheticModel.load_from_disk(tmp_path)
+
+    _, feature_acts = loaded.sample_with_features(200_000)
+    assert_close(
+        (feature_acts > 0).float().mean(dim=0),
+        model.activation_generator.firing_probabilities,
+        atol=0.006,
+    )
+
+
+def test_synthetic_model_loads_files_saved_without_firing_magnitudes(tmp_path: Path):
+    cfg = SyntheticModelConfig(
+        num_features=32,
+        hidden_dim=16,
+        mean_firing_magnitudes=FoldedNormalMagnitudeConfig(mean=2.0, std=0.5),
+        seed=42,
+    )
+    model = SyntheticModel(cfg)
+    model.save(tmp_path)
+    weights_path = tmp_path / "synthetic_model.safetensors"
+    weights = load_file(weights_path)
+    del weights["std_firing_magnitudes"], weights["mean_firing_magnitudes"]
+    save_file(weights, weights_path)
+
+    loaded = SyntheticModel.load_from_disk(tmp_path)
+    _assert_same_firing_stats(loaded.activation_generator, model.activation_generator)
+
+
+def test_synthetic_model_save_load_with_generator_sharing_one_tensor(tmp_path: Path):
+    shared = torch.linspace(0.1, 0.9, 32)
+    generator = ActivationGenerator(
+        num_features=32,
+        firing_probabilities=shared,
+        std_firing_magnitudes=shared,
+        mean_firing_magnitudes=shared,
+    )
+    cfg = SyntheticModelConfig(num_features=32, hidden_dim=16)
+    SyntheticModel(cfg, activation_generator=generator).save(tmp_path)
+
+    loaded = SyntheticModel.load_from_disk(tmp_path)
+    _assert_same_firing_stats(loaded.activation_generator, generator)
+
+
+def test_synthetic_model_to_keeps_firing_stats_and_sparse_mode():
+    model = _unseeded_random_model()
+    model.use_sparse_tensors = True
+    original = copy.deepcopy(model.activation_generator)
+
+    model.to("cpu")
+
+    _assert_same_firing_stats(model.activation_generator, original)
+    assert model.use_sparse_tensors
+
+
+def test_synthetic_model_to_moves_all_sampling_tensors():
+    model = _unseeded_random_model()
+
+    model.to("meta")
+
+    generator = model.activation_generator
+    assert model.correlation_matrix is not None
+    assert generator.low_rank_correlation is not None
+    assert generator.correlation_thresholds is not None
+    for tensor in [
+        generator.firing_probabilities,
+        generator.std_firing_magnitudes,
+        generator.mean_firing_magnitudes,
+        generator.correlation_thresholds,
+        *generator.low_rank_correlation,
+        *model.correlation_matrix,
+    ]:
+        assert tensor.device.type == "meta"
 
 
 def test_synthetic_model_config_with_magnitude_configs():

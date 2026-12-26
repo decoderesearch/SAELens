@@ -11,6 +11,7 @@ from collections.abc import Callable, Sequence
 import torch
 from torch import nn
 from torch.distributions import MultivariateNormal
+from typing_extensions import override
 
 from sae_lens.synthetic.correlation import LowRankCorrelationMatrix
 from sae_lens.util import str_to_dtype
@@ -121,6 +122,24 @@ class ActivationGenerator(nn.Module):
             self.correlation_thresholds = math.sqrt(2) * torch.erfinv(
                 1 - 2 * self.firing_probabilities
             )
+
+    @override
+    def _apply(
+        self, fn: Callable[[torch.Tensor], torch.Tensor], recurse: bool = True
+    ) -> ActivationGenerator:
+        # These tensors are plain attributes, so nn.Module doesn't move them in .to()
+        super()._apply(fn, recurse)
+        self.firing_probabilities = fn(self.firing_probabilities)
+        self.std_firing_magnitudes = fn(self.std_firing_magnitudes)
+        self.mean_firing_magnitudes = fn(self.mean_firing_magnitudes)
+        if self.correlation_matrix is not None:
+            self.correlation_matrix = fn(self.correlation_matrix)
+        if self.low_rank_correlation is not None:
+            factor, diag_sqrt = self.low_rank_correlation
+            self.low_rank_correlation = (fn(factor), fn(diag_sqrt))
+        if self.correlation_thresholds is not None:
+            self.correlation_thresholds = fn(self.correlation_thresholds)
+        return self
 
     @torch.no_grad()
     def sample(self, batch_size: int) -> torch.Tensor:
