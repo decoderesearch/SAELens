@@ -902,3 +902,161 @@ class TestTopKTranscoder:
         assert loaded.cfg.rescale_acts_by_decoder_norm is True
         x = torch.randn(5, transcoder.cfg.d_in)
         assert_close(loaded(x), transcoder(x))
+
+
+ALL_TRANSCODER_FOLDING_CASES = [
+    pytest.param(build_transcoder_cfg, Transcoder, {}, id="transcoder"),
+    pytest.param(build_skip_transcoder_cfg, SkipTranscoder, {}, id="skip_transcoder"),
+    pytest.param(
+        build_jumprelu_transcoder_cfg, JumpReLUTranscoder, {}, id="jumprelu_transcoder"
+    ),
+    pytest.param(
+        build_jumprelu_skip_transcoder_cfg,
+        JumpReLUSkipTranscoder,
+        {},
+        id="jumprelu_skip_transcoder",
+    ),
+    pytest.param(
+        build_topk_transcoder_cfg,
+        TopKTranscoder,
+        {"k": 4, "rescale_acts_by_decoder_norm": False},
+        id="topk_transcoder",
+    ),
+    pytest.param(
+        build_topk_transcoder_cfg,
+        TopKTranscoder,
+        {"k": 4, "rescale_acts_by_decoder_norm": True},
+        id="topk_transcoder_rescaled",
+    ),
+    pytest.param(
+        build_topk_skip_transcoder_cfg,
+        TopKSkipTranscoder,
+        {"k": 4, "rescale_acts_by_decoder_norm": False},
+        id="topk_skip_transcoder",
+    ),
+    pytest.param(
+        build_topk_skip_transcoder_cfg,
+        TopKSkipTranscoder,
+        {"k": 4, "rescale_acts_by_decoder_norm": True},
+        id="topk_skip_transcoder_rescaled",
+    ),
+]
+
+
+class TestTranscoderActivationFolding:
+    @pytest.mark.parametrize("d_out", [6, 8], ids=["d_out_ne_d_in", "d_out_eq_d_in"])
+    @pytest.mark.parametrize(
+        "build_cfg, sae_class, extra_kwargs", ALL_TRANSCODER_FOLDING_CASES
+    )
+    def test_fold_activation_norm_scaling_factor_preserves_outputs(
+        self,
+        build_cfg: Callable[..., Any],
+        sae_class: type,
+        extra_kwargs: dict[str, Any],
+        d_out: int,
+    ):
+        torch.manual_seed(0)
+        cfg = build_cfg(
+            d_in=8,
+            d_out=d_out,
+            d_sae=16,
+            normalize_activations="expected_average_only_in",
+            **extra_kwargs,
+        )
+        transcoder = sae_class(cfg)
+        random_params(transcoder)
+        if hasattr(transcoder, "threshold"):
+            transcoder.threshold.data.uniform_(0.0, 0.5)
+
+        x = torch.randn(32, cfg.d_in)
+        scaling_factor = 2.5
+        x_scaled = x * scaling_factor
+
+        W_dec_before = transcoder.W_dec.detach().clone()
+        b_dec_before = transcoder.b_dec.detach().clone()
+
+        acts_before = transcoder.encode(x_scaled)
+        out_before = transcoder(x_scaled)
+        out_with_acts_before, acts_with_out_before = (
+            transcoder.forward_with_activations(x_scaled)
+        )
+        assert (acts_before != 0).float().mean() > 0.01
+
+        transcoder.fold_activation_norm_scaling_factor(scaling_factor)
+
+        assert transcoder.cfg.normalize_activations == "none"
+        assert_close(transcoder.W_dec, W_dec_before, atol=0.0, rtol=0.0)
+        assert_close(transcoder.b_dec, b_dec_before, atol=0.0, rtol=0.0)
+
+        acts_after = transcoder.encode(x)
+        out_after = transcoder(x)
+        out_with_acts_after, acts_with_out_after = transcoder.forward_with_activations(
+            x
+        )
+
+        assert_close(acts_after, acts_before, atol=1e-5)
+        assert_close(out_after, out_before, atol=1e-5)
+        assert_close(out_with_acts_after, out_with_acts_before, atol=1e-5)
+        assert_close(acts_with_out_after, acts_with_out_before, atol=1e-5)
+
+    @pytest.mark.parametrize("d_out", [6, 8], ids=["d_out_ne_d_in", "d_out_eq_d_in"])
+    @pytest.mark.parametrize(
+        "build_cfg, sae_class, extra_kwargs", ALL_TRANSCODER_FOLDING_CASES
+    )
+    def test_fold_activation_whitening_preserves_outputs(
+        self,
+        build_cfg: Callable[..., Any],
+        sae_class: type,
+        extra_kwargs: dict[str, Any],
+        d_out: int,
+    ):
+        torch.manual_seed(1)
+        cfg = build_cfg(
+            d_in=8,
+            d_out=d_out,
+            d_sae=16,
+            normalize_activations="covariance_whitening",
+            **extra_kwargs,
+        )
+        transcoder = sae_class(cfg)
+        random_params(transcoder)
+        if hasattr(transcoder, "threshold"):
+            transcoder.threshold.data.uniform_(0.0, 0.5)
+
+        # Use a non-symmetric invertible whitening matrix M so transpose mistakes
+        # in W_skip @ M.T are caught.
+        mean = torch.randn(cfg.d_in)
+        whitening_matrix = torch.eye(cfg.d_in) + 0.3 * torch.randn(cfg.d_in, cfg.d_in)
+        unwhitening_matrix = torch.linalg.inv(whitening_matrix)
+
+        x = torch.randn(32, cfg.d_in)
+        x_whitened = (x - mean) @ whitening_matrix
+
+        W_dec_before = transcoder.W_dec.detach().clone()
+
+        acts_before = transcoder.encode(x_whitened)
+        out_before = transcoder(x_whitened)
+        out_with_acts_before, acts_with_out_before = (
+            transcoder.forward_with_activations(x_whitened)
+        )
+        assert (acts_before != 0).float().mean() > 0.01
+
+        transcoder.fold_activation_whitening(
+            mean=mean,
+            whitening_matrix=whitening_matrix,
+            unwhitening_matrix=unwhitening_matrix,
+        )
+
+        assert transcoder.cfg.normalize_activations == "none"
+        assert_close(transcoder.W_dec, W_dec_before, atol=0.0, rtol=0.0)
+
+        acts_after = transcoder.encode(x)
+        out_after = transcoder(x)
+        out_with_acts_after, acts_with_out_after = transcoder.forward_with_activations(
+            x
+        )
+
+        assert_close(acts_after, acts_before, atol=1e-5)
+        assert_close(out_after, out_before, atol=1e-5)
+        assert_close(out_with_acts_after, out_with_acts_before, atol=1e-5)
+        assert_close(acts_with_out_after, acts_with_out_before, atol=1e-5)
