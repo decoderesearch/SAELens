@@ -988,6 +988,99 @@ def test_multiple_evals_loads_the_model_class_available_in_transformer_lens(
     }
 
 
+@pytest.mark.parametrize(
+    "sae_kwargs",
+    [
+        [{"center_writing_weights": True}, {}],
+        [{}, {"center_writing_weights": True}],
+    ],
+)
+@patch("sae_lens.evals.run_evals")
+@patch("sae_lens.evals.ActivationsStore", MagicMock())
+@patch("sae_lens.evals.load_model")
+@patch("sae_lens.evals.SAE")
+@patch("sae_lens.evals.get_saes_from_regex")
+def test_multiple_evals_evaluates_each_sae_on_a_model_loaded_with_its_kwargs(
+    mock_get_saes_from_regex: MagicMock,
+    mock_sae: MagicMock,
+    mock_load_model: MagicMock,
+    mock_run_evals: MagicMock,
+    sae_kwargs: list[dict[str, Any]],
+    tmp_path: Path,
+):
+    mock_get_saes_from_regex.return_value = [
+        ("release1", "sae1", 0.8, 10),
+        ("release2", "sae2", 0.8, 10),
+    ]
+    saes = [MagicMock(), MagicMock()]
+    for sae, kwargs in zip(saes, sae_kwargs):
+        sae.cfg.metadata = SAEMetadata(
+            model_name="gpt2", model_from_pretrained_kwargs=kwargs
+        )
+    mock_sae.from_pretrained.side_effect = saes
+    mock_load_model.side_effect = lambda *_, **kwargs: MagicMock(
+        loaded_with=kwargs["model_from_pretrained_kwargs"]
+    )
+    mock_run_evals.return_value = ({}, {})
+
+    multiple_evals(
+        sae_regex_pattern="release.*",
+        sae_block_pattern="sae.*",
+        n_eval_reconstruction_batches=1,
+        n_eval_sparsity_variance_batches=1,
+        datasets=["dataset1"],
+        output_dir=str(tmp_path),
+    )
+
+    used = [c.kwargs["model"].loaded_with for c in mock_run_evals.call_args_list]
+    assert used == sae_kwargs
+
+
+@pytest.mark.parametrize(
+    "sae_kwargs",
+    [
+        [{"center_writing_weights": True}, {"center_writing_weights": True}],
+        [None, {}],
+    ],
+)
+@patch("sae_lens.evals.run_evals")
+@patch("sae_lens.evals.ActivationsStore", MagicMock())
+@patch("sae_lens.evals.load_model")
+@patch("sae_lens.evals.SAE")
+@patch("sae_lens.evals.get_saes_from_regex")
+def test_multiple_evals_loads_a_model_once_for_saes_with_the_same_kwargs(
+    mock_get_saes_from_regex: MagicMock,
+    mock_sae: MagicMock,
+    mock_load_model: MagicMock,
+    mock_run_evals: MagicMock,
+    sae_kwargs: list[dict[str, Any] | None],
+    tmp_path: Path,
+):
+    mock_get_saes_from_regex.return_value = [
+        ("release1", "sae1", 0.8, 10),
+        ("release2", "sae2", 0.8, 10),
+    ]
+    saes = [MagicMock(), MagicMock()]
+    for sae, kwargs in zip(saes, sae_kwargs):
+        sae.cfg.metadata = SAEMetadata(
+            model_name="gpt2", model_from_pretrained_kwargs=kwargs
+        )
+    mock_sae.from_pretrained.side_effect = saes
+    mock_run_evals.return_value = ({}, {})
+
+    multiple_evals(
+        sae_regex_pattern="release.*",
+        sae_block_pattern="sae.*",
+        n_eval_reconstruction_batches=1,
+        n_eval_sparsity_variance_batches=1,
+        datasets=["dataset1"],
+        output_dir=str(tmp_path),
+    )
+
+    mock_load_model.assert_called_once()
+    assert mock_run_evals.call_count == 2
+
+
 def test_process_results(tmp_path: Path):
     eval_results = [
         {

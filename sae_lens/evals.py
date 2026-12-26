@@ -900,7 +900,7 @@ def multiple_evals(
     )
 
     current_model = None
-    current_model_str = None
+    current_model_key = None
     for sae_release_name, sae_id, _, _ in tqdm(filtered_saes):
         sae = SAE.from_pretrained(
             release=sae_release_name,  # see other options in sae_lens/pretrained_saes.yaml
@@ -911,12 +911,18 @@ def multiple_evals(
         # move SAE to device if not there already
         sae.to(device)
 
-        if current_model_str != sae.cfg.metadata.model_name:
+        # the same model loaded with different kwargs (e.g. weight processing) has
+        # different activations, so it can't be shared between SAEs
+        model_key = (
+            sae.cfg.metadata.model_name,
+            sae.cfg.metadata.model_from_pretrained_kwargs or {},
+        )
+        if current_model_key != model_key:
             del current_model  # potentially saves GPU memory
-            current_model_str = sae.cfg.metadata.model_name
+            current_model_key = model_key
             current_model = load_model(
                 default_model_class_name(),
-                current_model_str,
+                sae.cfg.metadata.model_name,
                 device=device,
                 model_from_pretrained_kwargs=sae.cfg.metadata.model_from_pretrained_kwargs,
             )
