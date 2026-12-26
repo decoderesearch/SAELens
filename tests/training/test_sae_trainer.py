@@ -18,6 +18,7 @@ from sae_lens.config import (
     LoggingConfig,
     SAETrainerConfig,
 )
+from sae_lens.constants import SAE_CFG_FILENAME
 from sae_lens.llm_sae_training_runner import (
     LanguageModelSAETrainingRunner,
     LLMSaeEvaluator,
@@ -328,10 +329,36 @@ def test_train_sae_group_on_language_model__runs(
 
 
 def test_update_sae_lens_training_version_sets_the_current_version():
-    cfg = build_runner_cfg(sae_lens_training_version="0.1.0")
-    sae = TrainingSAE.from_dict(cfg.get_training_sae_cfg_dict())
+    sae = StandardTrainingSAE(build_sae_training_cfg(d_in=4, d_sae=8))
+    sae.cfg.metadata.sae_lens_training_version = "0.1.0"
     _update_sae_lens_training_version(sae)
-    assert sae.cfg.sae_lens_training_version == str(__version__)
+    assert sae.cfg.metadata.sae_lens_training_version == str(__version__)
+
+
+def test_SAETrainer_saves_the_current_training_version_when_finetuning_a_loaded_sae(
+    tmp_path: Path,
+):
+    pretrained_sae = StandardTrainingSAE(build_sae_training_cfg(d_in=4, d_sae=8))
+    pretrained_sae.cfg.metadata.sae_lens_training_version = "0.1.0"
+    pretrained_sae.save_model(tmp_path / "pretrained")
+
+    sae = StandardTrainingSAE.load_from_disk(tmp_path / "pretrained")
+    assert sae.cfg.metadata.sae_lens_training_version == "0.1.0"
+    trainer = SAETrainer(
+        cfg=SAETrainerConfig(
+            total_training_samples=8,
+            train_batch_size_samples=4,
+            lr_end=1e-4,
+            logger=LoggingConfig(log_to_wandb=False),
+        ),
+        sae=sae,
+        data_provider=correlated_activations(d_in=4, batch_size=4),
+    )
+    trainer.fit().save_inference_model(tmp_path / "finetuned")
+
+    with open(tmp_path / "finetuned" / SAE_CFG_FILENAME) as f:
+        saved_cfg = json.load(f)
+    assert saved_cfg["metadata"]["sae_lens_training_version"] == str(__version__)
 
 
 def test_checkpoints_save_runner_cfg(
