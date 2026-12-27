@@ -164,6 +164,29 @@ class TestMeanCorrelationCoefficient:
         mcc = mean_correlation_coefficient(features, features)
         assert mcc == pytest.approx(1.0, abs=1e-5)
 
+    @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
+    def test_low_precision_features_with_a_zero_vector(
+        self, dtype: torch.dtype
+    ) -> None:
+        features = torch.eye(2, dtype=dtype)
+        targets = torch.tensor([[0.0, -2.0], [0.0, 0.0]], dtype=dtype)
+
+        assert mean_correlation_coefficient(features, targets) == pytest.approx(0.5)
+
+    def test_trainable_decoder_weights(self) -> None:
+        weights = torch.nn.Parameter(torch.eye(2))
+        targets = torch.tensor([[0.0, -1.0], [3.0, 4.0]])
+
+        assert mean_correlation_coefficient(weights, targets) == pytest.approx(0.8)
+        assert weights.requires_grad
+
+    def test_cpu_autocast(self) -> None:
+        features = torch.eye(2)
+        with torch.autocast("cpu", dtype=torch.bfloat16):
+            assert mean_correlation_coefficient(features, features) == pytest.approx(
+                1.0
+            )
+
     def test_handles_zero_norm_gracefully(self) -> None:
         features_a = torch.randn(5, 4)
         features_b = torch.randn(5, 4)

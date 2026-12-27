@@ -44,7 +44,12 @@ def mean_correlation_coefficient(
     Returns:
         MCC score in range [0, 1], where 1 indicates perfect alignment
     """
-    cos_sim = cosine_similarities(features_a, features_b).abs()
+    # The outer .float() is needed since autocast can return bf16, which NumPy lacks.
+    cos_sim = (
+        cosine_similarities(features_a.detach().float(), features_b.detach().float())
+        .abs()
+        .float()
+    )
 
     # Convert to cost matrix for Hungarian algorithm (which minimizes)
     cost_matrix = 1 - cos_sim.cpu().numpy()
