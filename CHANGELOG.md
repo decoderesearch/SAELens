@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v6.60.3 (2026-12-27)
+
+### Fix
+
+* fix(transcoder): raise an error when folding activation scaling or whitening (#871) ([`b7f81c9`](https://github.com/decoderesearch/SAELens/commit/b7f81c96e22298294c37cba01c679e1be2181ad9))
+
 ## v6.60.2 (2026-12-27)
 
 ### Fix
