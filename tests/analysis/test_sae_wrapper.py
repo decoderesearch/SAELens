@@ -1,7 +1,13 @@
 import pytest
 import torch
 
-from sae_lens.analysis.sae_wrapper import compute_exclusion_mask
+from sae_lens.analysis.sae_wrapper import (
+    _SAEWrapper,
+    compute_exclusion_mask,
+    token_masks,
+)
+from sae_lens.saes.standard_sae import StandardSAE, StandardSAEConfig
+from tests.helpers import assert_close, random_params
 
 
 def test_compute_exclusion_mask_without_tokenizer_warns_and_excludes_nothing(
@@ -35,50 +41,24 @@ def test_compute_exclusion_mask_unsqueezes_1d_token_tensor():
     assert mask.tolist() == [[True, False, False, True]]
 
 
-def test_exclude_special_tokens_1d_token_tensor_preserves_batch_dim():
-    from transformer_lens import HookedTransformerConfig
-
-    from sae_lens.analysis.hooked_sae_transformer import HookedSAETransformer
-    from sae_lens.saes.sae import SAEMetadata
-    from sae_lens.saes.standard_sae import StandardSAE, StandardSAEConfig
-
-    torch.manual_seed(0)
-    cfg = HookedTransformerConfig(
-        n_layers=1,
-        d_model=16,
-        d_head=8,
-        n_heads=2,
-        d_mlp=32,
-        d_vocab=50,
-        n_ctx=16,
-        act_fn="relu",
-        device="cpu",
+@pytest.mark.parametrize("use_error_term", [False, True])
+def test_SAEWrapper_excludes_the_same_positions_for_1d_and_2d_tokens(
+    use_error_term: bool,
+):
+    sae = StandardSAE(StandardSAEConfig(d_in=16, d_sae=32))
+    random_params(sae)
+    wrapper = _SAEWrapper(
+        sae, use_error_term=use_error_term, exclude_special_tokens=[1]
     )
-    model = HookedSAETransformer(cfg)
-    sae_cfg = StandardSAEConfig(
-        d_in=16,
-        d_sae=32,
-        metadata=SAEMetadata(hook_name="blocks.0.hook_resid_post"),
-    )
-    sae = StandardSAE(sae_cfg)
+    tokens = torch.tensor([1, 2, 3, 1, 5])
+    # Models add a batch dimension to 1D tokens, so activations are always batched
+    acts = torch.randn(1, 5, 16)
 
-    tokens_1d = torch.tensor([1, 2, 3, 4, 5])
-    tokens_2d = tokens_1d.unsqueeze(0)
+    def run(tokens: torch.Tensor) -> torch.Tensor:
+        with token_masks([wrapper], tokens, {}, lambda x: x, tokenizer=None):
+            return wrapper(acts)
 
-    out_1d = model.run_with_saes(tokens_1d, saes=[sae], exclude_special_tokens=[1])
-    out_2d = model.run_with_saes(tokens_2d, saes=[sae], exclude_special_tokens=[1])
-    assert isinstance(out_1d, torch.Tensor)
-    assert isinstance(out_2d, torch.Tensor)
-    assert out_1d.shape == (1, 5, 50)
-    assert torch.allclose(out_1d, out_2d, atol=1e-5)
-
-    out_1d_err = model.run_with_saes(
-        tokens_1d, saes=[sae], use_error_term=True, exclude_special_tokens=[1]
-    )
-    out_2d_err = model.run_with_saes(
-        tokens_2d, saes=[sae], use_error_term=True, exclude_special_tokens=[1]
-    )
-    assert isinstance(out_1d_err, torch.Tensor)
-    assert isinstance(out_2d_err, torch.Tensor)
-    assert out_1d_err.shape == (1, 5, 50)
-    assert torch.allclose(out_1d_err, out_2d_err, atol=1e-5)
+    out = run(tokens)
+    assert out.shape == acts.shape
+    assert_close(out, run(tokens.unsqueeze(0)))
+    assert_close(out[:, [0, 3]], acts[:, [0, 3]])
