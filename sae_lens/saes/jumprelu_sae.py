@@ -49,7 +49,7 @@ class Step(torch.autograd.Function):
         x, threshold = ctx.saved_tensors
         bandwidth = ctx.bandwidth
         ste = (1.0 / bandwidth) * rectangle((x - threshold) / bandwidth) * grad_output
-        threshold_grad = torch.sum(-ste, dim=0)
+        threshold_grad = (-ste).sum_to_size(threshold.shape)
         # the step function depends on x only through (x - threshold), so the
         # estimator's gradient wrt x is the negation of its gradient wrt threshold
         x_grad = ste if ctx.ste_to_input else None
@@ -89,7 +89,7 @@ class JumpReLU(torch.autograd.Function):
             * rectangle((x - threshold) / bandwidth)
             * grad_output
         )
-        threshold_grad = torch.sum(-ste, dim=0)
+        threshold_grad = (-ste).sum_to_size(threshold.shape)
         x_grad = (x > threshold) * grad_output
         if ctx.ste_to_input:
             x_grad = x_grad + ste
