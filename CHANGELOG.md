@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v6.60.8 (2026-12-27)
+
+### Fix
+
+* fix: compute only the requested metrics when the evals CLI gets --compute_* flags (#886) ([`63b374a`](https://github.com/decoderesearch/SAELens/commit/63b374ae89050763b0c2f2764063f29ab068703a))
+
 ## v6.60.7 (2026-12-27)
 
 ### Fix
