@@ -218,7 +218,7 @@ class TestGenerateRandomCorrelationMatrix:
     def test_result_is_usable_with_many_features(self, num_features: int):
         # Almost half of the eigenvalues are clamped at these sizes, and in float32
         # a floor of 1e-6 is lost when the matrix is rebuilt
-        matrix = generate_random_correlation_matrix(num_features, seed=0)
+        matrix = generate_random_correlation_matrix(num_features)
 
         _, info = torch.linalg.cholesky_ex(matrix)
         assert info == 0
