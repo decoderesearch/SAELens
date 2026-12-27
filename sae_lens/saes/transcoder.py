@@ -11,7 +11,7 @@ from sae_lens.saes.sae import (
     SAEMetadata,
 )
 from sae_lens.saes.topk_sae import TopK, act_times_W_dec
-from sae_lens.util import filter_valid_dataclass_fields
+from sae_lens.util import filter_valid_dataclass_fields, safe_to
 
 # pyright: reportIncompatibleVariableOverride=false
 
@@ -177,6 +177,52 @@ class Transcoder(SAE[TranscoderConfig]):
         sae_out = self.decode(feature_acts)
         return sae_out, feature_acts
 
+    @override
+    @torch.no_grad()
+    def fold_activation_norm_scaling_factor(self, scaling_factor: float) -> None:
+        """
+        Fold an input activation norm scaling factor into the encoder weights.
+
+        Unlike standard SAEs, transcoders map to a separate output space and
+        ``decode()`` does not unscale outputs, so ``W_dec`` and ``b_dec`` are
+        left unchanged.
+        """
+        self.W_enc.data *= scaling_factor
+        self.cfg.normalize_activations = "none"
+
+    @override
+    @torch.no_grad()
+    def fold_activation_whitening(
+        self,
+        mean: torch.Tensor,
+        whitening_matrix: torch.Tensor,
+        unwhitening_matrix: torch.Tensor,
+    ) -> None:
+        """
+        Fold an affine whitening of the input activations into the transcoder weights.
+
+        When inputs are whitened with ``z = (x - mean) @ M``, the encoder
+        pre-activations are ``z @ W_enc + b_enc = x @ (M @ W_enc) + (b_enc - mean @ M @ W_enc)``.
+        Because ``decode()`` maps to a separate output space and does not apply
+        ``unwhitening_matrix``, ``W_dec`` and ``b_dec`` are left unchanged.
+
+        Args:
+            mean: Input activation mean of shape ``(d_in,)``.
+            whitening_matrix: Matrix ``M`` of shape ``(d_in, d_in)``, applied as
+                ``z = (x - mean) @ M``.
+            unwhitening_matrix: Unused for transcoders (accepted for interface
+                compatibility with ``SAE.fold_activation_whitening``).
+        """
+        dtype = torch.promote_types(self.W_enc.dtype, whitening_matrix.dtype)
+        mean = safe_to(mean, self.device, dtype)
+        whitening_matrix = safe_to(whitening_matrix, self.device, dtype)
+        # float32 rather than float64 if the transcoder's device has no float64 (e.g. MPS)
+        dtype = whitening_matrix.dtype
+        W_enc_new = whitening_matrix @ self.W_enc.data.to(dtype)
+        self.W_enc.data.copy_(W_enc_new)
+        self.b_enc.data.copy_(self.b_enc.data.to(dtype) - mean @ W_enc_new)
+        self.cfg.normalize_activations = "none"
+
     @property
     def d_out(self) -> int:
         """Output dimension of the transcoder."""
@@ -283,6 +329,44 @@ class SkipTranscoder(Transcoder):
         sae_out = sae_out + skip_out
 
         return sae_out, feature_acts
+
+    @override
+    @torch.no_grad()
+    def fold_activation_norm_scaling_factor(self, scaling_factor: float) -> None:
+        """
+        Fold an input activation norm scaling factor into the encoder and skip weights.
+
+        In ``forward()``, the skip term computes ``x @ W_skip.T`` on the input
+        activations, so ``W_skip`` must also be scaled by ``scaling_factor`` to
+        preserve ``forward(x * scaling_factor) == folded_forward(x)``.
+        """
+        super().fold_activation_norm_scaling_factor(scaling_factor)
+        self.W_skip.data *= scaling_factor
+
+    @override
+    @torch.no_grad()
+    def fold_activation_whitening(
+        self,
+        mean: torch.Tensor,
+        whitening_matrix: torch.Tensor,
+        unwhitening_matrix: torch.Tensor,
+    ) -> None:
+        """
+        Fold an affine whitening of the input activations into the skip transcoder weights.
+
+        In addition to folding into ``W_enc`` and ``b_enc``, the skip path
+        ``((x - mean) @ M) @ W_skip.T = x @ (W_skip @ M.T).T - mean @ (W_skip @ M.T).T``
+        is absorbed into ``W_skip <- W_skip @ M.T`` and
+        ``b_dec <- b_dec - mean @ W_skip_new.T``.
+        """
+        super().fold_activation_whitening(mean, whitening_matrix, unwhitening_matrix)
+        dtype = torch.promote_types(self.W_skip.dtype, whitening_matrix.dtype)
+        mean = safe_to(mean, self.device, dtype)
+        whitening_matrix = safe_to(whitening_matrix, self.device, dtype)
+        dtype = whitening_matrix.dtype
+        W_skip_new = self.W_skip.data.to(dtype) @ whitening_matrix.T
+        self.W_skip.data.copy_(W_skip_new)
+        self.b_dec.data.copy_(self.b_dec.data.to(dtype) - mean @ W_skip_new.T)
 
     @classmethod
     def from_dict(cls, config_dict: dict[str, Any]) -> "SkipTranscoder":
