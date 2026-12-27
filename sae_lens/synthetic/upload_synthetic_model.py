@@ -3,17 +3,10 @@
 from __future__ import annotations
 
 import io
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from huggingface_hub import (
-    CommitOperationAdd,
-    CommitOperationDelete,
-    HfApi,
-    create_repo,
-    get_hf_file_metadata,
-    hf_hub_url,
-)
+from huggingface_hub import HfApi, create_repo, get_hf_file_metadata, hf_hub_url
 from huggingface_hub.utils import EntryNotFoundError, RepositoryNotFoundError
 
 from sae_lens.synthetic.hierarchy import Hierarchy
@@ -190,39 +183,32 @@ def _upload_model(
     hf_path: str | None,
     revision: str,
 ) -> None:
-    repo_folder = PurePosixPath((hf_path or "").strip("/"))
+    path_in_repo = hf_path if hf_path else "."
     commit_message = (
         f"Upload SyntheticModel {hf_path}" if hf_path else "Upload SyntheticModel"
     )
 
-    filenames = [
+    # Build allow_patterns based on what files exist
+    allow_patterns = [
         SYNTHETIC_MODEL_CONFIG_FILENAME,
         SYNTHETIC_MODEL_WEIGHTS_FILENAME,
     ]
-    has_hierarchy = (model_path / SYNTHETIC_MODEL_HIERARCHY_FILENAME).exists()
-    if has_hierarchy:
-        filenames.append(SYNTHETIC_MODEL_HIERARCHY_FILENAME)
+    delete_patterns = None
+    if (model_path / SYNTHETIC_MODEL_HIERARCHY_FILENAME).exists():
+        allow_patterns.append(SYNTHETIC_MODEL_HIERARCHY_FILENAME)
+    else:
+        # Otherwise a previously uploaded model's hierarchy would apply to this one.
+        delete_patterns = [SYNTHETIC_MODEL_HIERARCHY_FILENAME]
 
-    operations: list[CommitOperationAdd | CommitOperationDelete] = [
-        CommitOperationAdd(
-            path_in_repo=(repo_folder / filename).as_posix(),
-            path_or_fileobj=model_path / filename,
-        )
-        for filename in filenames
-    ]
-    hierarchy_path = (repo_folder / SYNTHETIC_MODEL_HIERARCHY_FILENAME).as_posix()
-    # Keep the model replacement and exact-path deletion in the same commit.
-    if not has_hierarchy and hierarchy_path in api.list_repo_files(
-        repo_id=repo_id, repo_type="model", revision=revision or None
-    ):
-        operations.append(CommitOperationDelete(hierarchy_path, is_folder=False))
-
-    api.create_commit(
+    api.upload_folder(
+        folder_path=model_path,
+        path_in_repo=path_in_repo,
         repo_id=repo_id,
         revision=revision,
         repo_type="model",
         commit_message=commit_message,
-        operations=operations,
+        allow_patterns=allow_patterns,
+        delete_patterns=delete_patterns,
     )
 
 
