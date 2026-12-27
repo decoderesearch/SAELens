@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -30,6 +31,34 @@ from tests.helpers import (
     random_params,
     run_training_forward_pass_with_cache,
 )
+
+
+@pytest.mark.parametrize(
+    "architecture", ["topk", "batchtopk", "abstopk", "matryoshka_batchtopk"]
+)
+def test_zero_aux_loss_coefficient_skips_dead_neuron_check(architecture: str):
+    sae_class, _ = get_sae_training_class(architecture)
+    cfg = build_sae_training_cfg_for_arch(
+        architecture, d_in=8, d_sae=16, k=2, use_matryoshka_aux_loss=True
+    )
+    assert isinstance(cfg, TopKTrainingSAEConfig)
+    cfg.aux_loss_coefficient = 0.0
+    sae = sae_class(cfg)
+    dead_mask = torch.ones(cfg.d_sae, dtype=torch.bool)
+    step_input = TrainStepInput(
+        sae_in=torch.randn(4, cfg.d_in),
+        dead_neuron_mask=dead_mask,
+        coefficients={},
+        n_training_steps=0,
+        is_logging_step=False,
+    )
+
+    with patch.object(dead_mask, "sum", side_effect=AssertionError("read dead mask")):
+        output = sae.training_forward_pass(step_input)
+
+    aux_loss = output.losses["auxiliary_reconstruction_loss"]
+    assert_close(aux_loss, output.sae_out.new_zeros(()))
+    assert not aux_loss.requires_grad
 
 
 def test_TopKTrainingSAE_topk_aux_loss_matches_unnormalized_sparsify_implementation():

@@ -160,6 +160,9 @@ class MatryoshkaBatchTopKTrainingSAE(BatchTopKTrainingSAE):
         hidden_pre: torch.Tensor,
         dead_neuron_mask: torch.Tensor | None,
     ) -> torch.Tensor:
+        if self.cfg.aux_loss_coefficient == 0:
+            return sae_out.new_tensor(0.0)
+
         # calculate a separate aux loss for each new matryoshka portion of the SAE
         if dead_neuron_mask is not None and int(dead_neuron_mask.sum()) > 0:
             k_aux = sae_in.shape[-1] // 2

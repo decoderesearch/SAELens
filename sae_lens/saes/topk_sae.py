@@ -329,7 +329,7 @@ class TopKTrainingSAEConfig(TrainingSAEConfig):
         aux_loss_coefficient (float): Coefficient for the auxiliary loss that encourages
             dead neurons to learn useful features. This loss helps prevent neuron death
             in TopK SAEs by having dead neurons reconstruct the residual error from
-            live neurons.
+            live neurons. Set to zero to skip the auxiliary reconstruction.
         rescale_acts_by_decoder_norm (bool): Treat the decoder as if it was already normalized.
             This is a good idea since decoder norm can randomly drift during training, and this
             affects what the topk activations will be.
@@ -512,7 +512,11 @@ class TopKTrainingSAE(TrainingSAE[TopKTrainingSAEConfig]):
         """
         # Mostly taken from https://github.com/EleutherAI/sae/blob/main/sae/sae.py, except without variance normalization
         # NOTE: checking the number of dead neurons will force a GPU sync, so performance can likely be improved here
-        if dead_neuron_mask is None or (num_dead := int(dead_neuron_mask.sum())) == 0:
+        if (
+            self.cfg.aux_loss_coefficient == 0
+            or dead_neuron_mask is None
+            or (num_dead := int(dead_neuron_mask.sum())) == 0
+        ):
             return sae_out.new_tensor(0.0)
 
         residual = (sae_in - sae_out).detach()
