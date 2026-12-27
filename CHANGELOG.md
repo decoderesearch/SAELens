@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## v6.60.4 (2026-12-27)
+
+### Fix
+
+* fix: clear stale hierarchies when overwriting synthetic models (#879) ([`3ccc3df`](https://github.com/decoderesearch/SAELens/commit/3ccc3dfc05c1e63a6ad697290a052ca43a93c1e3))
+
+* fix(analysis): unsqueeze 1D token tensors in compute_exclusion_mask (#876) ([`d9aaf6f`](https://github.com/decoderesearch/SAELens/commit/d9aaf6f9921f13ecdb741d4ce409c2dcb304c389))
+
 ## v6.60.3 (2026-12-27)
 
 ### Fix
