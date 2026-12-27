@@ -93,6 +93,22 @@ def test_BatchTopK_with_float_k():
     assert (output != 0).sum() == expected_nonzero_count
 
 
+@pytest.mark.parametrize(
+    ("k", "num_samples", "expected_active"),
+    [
+        (2.3, 100, 230),  # 2.3 * 100 is 229.99999999999997 in floating point
+        (0.29, 100, 29),  # 0.29 * 100 is 28.999999999999996 in floating point
+        (2.7, 1, 3),
+        (2.3, 1, 2),
+    ],
+)
+def test_BatchTopK_keeps_the_closest_number_of_activations_to_k_per_sample(
+    k: float, num_samples: int, expected_active: int
+):
+    x = torch.rand(num_samples, 16) + 1
+    assert (BatchTopK(k)(x) > 0).sum() == expected_active
+
+
 def test_BatchTopK_output_must_be_positive():
     batch_topk = BatchTopK(k=2)
     x = torch.tensor(

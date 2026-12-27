@@ -32,7 +32,7 @@ class BatchTopK(nn.Module):
         flat_acts = acts.flatten()
         # Calculate total number of samples across all non-feature dimensions
         num_samples = acts.shape[:-1].numel()
-        acts_topk_flat = torch.topk(flat_acts, int(self.k * num_samples), dim=-1)
+        acts_topk_flat = torch.topk(flat_acts, round(self.k * num_samples), dim=-1)
         return (
             torch.zeros_like(flat_acts)
             .scatter(-1, acts_topk_flat.indices, acts_topk_flat.values)
