@@ -1497,10 +1497,9 @@ def _save_old_sparsify_sae(
         d_in, cfg=SparseCoderConfig(num_latents=d_sae, k=k), dtype=torch.float32
     )
     # random_params only draws non-negative values, which would hide sign errors
-    generator = torch.Generator().manual_seed(0)
     with torch.no_grad():
         for param in sparsify_sae.parameters():
-            param.copy_(torch.randn(param.shape, generator=generator))
+            param.copy_(torch.randn_like(param))
     sparsify_sae.save_to_disk(path)
     cfg = json.loads((path / "cfg.json").read_text())
     if signed is not None:
@@ -1546,7 +1545,7 @@ def test_sparsify_disk_loader_loads_old_signed_topk_as_abstopk(
     assert sae.cfg.k == k
     assert not hasattr(sae.cfg, "signed")
 
-    x = torch.randn(64, d_in, generator=torch.Generator().manual_seed(1)) * 3
+    x = torch.randn(64, d_in) * 3
     ref_acts, ref_out = _old_sparsify_reference(weights, x, k, signed=bool(signed))
     torch.testing.assert_close(sae.encode(x), ref_acts)
     torch.testing.assert_close(sae(x), ref_out)
