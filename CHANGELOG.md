@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## v6.60.5 (2026-12-27)
+
+### Fix
+
+* fix: keep SyntheticModel firing statistics in save/load and .to() (#865) ([`6186268`](https://github.com/decoderesearch/SAELens/commit/618626891d47b077148118fdd6cb37a9092160d1))
+
+* fix: use the sequence settings from the SAE metadata in ActivationsStore.from_sae (#885) ([`7a1a9e4`](https://github.com/decoderesearch/SAELens/commit/7a1a9e46e1c401c719a62c976e2fee5b4095ebca))
+
+* fix: reload the model in multiple_evals when model_from_pretrained_kwargs differ (#882) ([`b826613`](https://github.com/decoderesearch/SAELens/commit/b826613de490a5f65cc9fa946ac5fda681806438))
+
 ## v6.60.4 (2026-12-27)
 
 ### Fix
