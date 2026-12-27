@@ -45,6 +45,9 @@ from sae_lens.util import (
 
 F = TypeVar("F", bound=Callable[..., Any])
 
+# Sentinel for arguments where None is already a meaningful value
+_FROM_SAE_METADATA: Any = object()
+
 _N_BATCHES_IN_BUFFER_DEPRECATION = (
     "'n_batches_in_buffer' is deprecated and will be removed in v7.0.0. Use "
     "'n_sequences_in_buffer' instead: it has always set the number of sequences "
@@ -221,8 +224,11 @@ class ActivationsStore:
         train_batch_size_tokens: int = 4096,
         total_tokens: int = 10**9,
         device: str = "cpu",
-        disable_concat_sequences: bool = False,
-        sequence_separator_token: int | Literal["bos", "eos", "sep"] | None = "bos",
+        # These default to the values the SAE was trained with, if known
+        disable_concat_sequences: bool | None = None,
+        sequence_separator_token: int
+        | Literal["bos", "eos", "sep"]
+        | None = _FROM_SAE_METADATA,
         n_batches_in_buffer: int
         | None = None,  # deprecated alias for n_sequences_in_buffer
     ) -> ActivationsStore:
@@ -239,6 +245,13 @@ class ActivationsStore:
             raise ValueError("context_size is required")
         if sae.cfg.metadata.prepend_bos is None:
             raise ValueError("prepend_bos is required")
+        if disable_concat_sequences is None:
+            disable_concat_sequences = bool(sae.cfg.metadata.disable_concat_sequences)
+        if sequence_separator_token is _FROM_SAE_METADATA:
+            # None is a valid value here, so only fall back to "bos" if it's not set
+            sequence_separator_token = sae.cfg.metadata.get(
+                "sequence_separator_token", "bos"
+            )
         return cls(
             model=model,
             dataset=dataset,

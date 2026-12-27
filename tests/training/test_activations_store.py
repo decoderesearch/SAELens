@@ -7,7 +7,7 @@ from itertools import islice
 from math import ceil
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 import torch
@@ -1277,6 +1277,33 @@ def test_activations_store_from_sae_defaults_to_context_size_from_sae_config(
         dataset="NeelNanda/c4-10k",
     )
     assert store.context_size == 1234
+
+
+def test_activations_store_from_sae_uses_sequence_settings_from_sae_metadata(
+    ts_model: HookedTransformer, gpt2_res_jb_l4_sae: SAE[StandardSAEConfig]
+):
+    dataset = Dataset.from_list([{"text": "hello world"}] * 10)
+    metadata = gpt2_res_jb_l4_sae.cfg.metadata
+
+    def build_store(**kwargs: Any) -> ActivationsStore:
+        return ActivationsStore.from_sae(
+            model=ts_model, sae=gpt2_res_jb_l4_sae, dataset=dataset, **kwargs
+        )
+
+    assert "sequence_separator_token" not in metadata
+    store = build_store()
+    assert store.sequence_separator_token == "bos"
+    assert store.disable_concat_sequences is False
+
+    metadata.sequence_separator_token = None
+    metadata.disable_concat_sequences = True
+    store = build_store()
+    assert store.sequence_separator_token is None
+    assert store.disable_concat_sequences is True
+
+    store = build_store(sequence_separator_token="eos", disable_concat_sequences=False)
+    assert store.sequence_separator_token == "eos"
+    assert store.disable_concat_sequences is False
 
 
 def test_activations_store_from_sae_n_batches_in_buffer_deprecated_usage(
