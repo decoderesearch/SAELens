@@ -474,6 +474,7 @@ class SyntheticModel(nn.Module):
 
         - Config as JSON
         - Feature dictionary weights as safetensors
+        - Firing probabilities and magnitudes as safetensors
         - Hierarchy structure as JSON (if present)
         - Correlation matrix as safetensors (if present)
 
@@ -488,11 +489,16 @@ class SyntheticModel(nn.Module):
         with open(config_path, "w") as f:
             json.dump(self.cfg.to_dict(), f, indent=2)
 
-        # Save weights (feature dict + correlation if present)
+        # Save weights (feature dict + firing stats + correlation if present)
+        generator = self.activation_generator
         weights: dict[str, torch.Tensor] = {
             "feature_vectors": self.feature_dict.feature_vectors.data,
             "bias": self.feature_dict.bias.data,
-            "firing_probabilities": self.activation_generator.firing_probabilities,
+            # Cloned since a custom generator can use the same tensor for several of
+            # these, and safetensors rejects tensors that share memory.
+            "firing_probabilities": generator.firing_probabilities.clone(),
+            "std_firing_magnitudes": generator.std_firing_magnitudes.clone(),
+            "mean_firing_magnitudes": generator.mean_firing_magnitudes.clone(),
         }
 
         if self.correlation_matrix is not None:
@@ -576,10 +582,15 @@ class SyntheticModel(nn.Module):
             device=device,
         )
 
-        # Override firing probabilities with saved values
-        model.activation_generator.firing_probabilities = weights[
-            "firing_probabilities"
-        ]
+        # Override firing stats with saved values, since the config may draw different
+        # ones. Models saved by older versions have no magnitudes.
+        for name in (
+            "firing_probabilities",
+            "std_firing_magnitudes",
+            "mean_firing_magnitudes",
+        ):
+            if name in weights:
+                setattr(model.activation_generator, name, weights[name])
 
         return model
 
@@ -658,9 +669,11 @@ class SyntheticModel(nn.Module):
             device_str = str(device) if isinstance(device, torch.device) else device
             self.device = device_str
             self.feature_dict = self.feature_dict.to(device)
-
-            # Recreate activation generator on new device
-            self.activation_generator = self._create_activation_generator()
+            self.activation_generator = self.activation_generator.to(device)
+            if self.correlation_matrix is not None:
+                self.correlation_matrix = LowRankCorrelationMatrix(
+                    *(t.to(device) for t in self.correlation_matrix)
+                )
 
         return self
 
