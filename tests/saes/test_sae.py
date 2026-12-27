@@ -1183,3 +1183,30 @@ def test_every_sae_class_passes_feature_acts_through_hook_sae_acts_post(
     assert_close(captured_acts[0], expected_acts)
     # the hook's return value must be what the SAE decodes
     assert not torch.allclose(sae_out, sae_out_with_zeroed_acts)
+
+
+@pytest.mark.parametrize(
+    ("architecture", "training"),
+    [(arch, False) for arch in SAE_CLASS_REGISTRY]
+    + [(arch, True) for arch in SAE_TRAINING_CLASS_REGISTRY],
+)
+def test_every_sae_class_passes_its_output_through_hook_sae_output(
+    architecture: str, training: bool
+):
+    sae = _build_registered_sae(architecture, training)
+    random_params(sae)
+    sae_in = torch.rand(2, 3, sae.cfg.d_in, dtype=sae.dtype) + 1
+    expected_out = sae(sae_in)
+
+    captured_outs: list[torch.Tensor] = []
+
+    def capture_and_double(out: torch.Tensor, hook: Any) -> torch.Tensor:  # noqa: ARG001
+        captured_outs.append(out)
+        return out * 2
+
+    with sae.hooks(fwd_hooks=[("hook_sae_output", capture_and_double)]):
+        hooked_out = sae(sae_in)
+
+    assert len(captured_outs) == 1
+    assert_close(captured_outs[0], expected_out)
+    assert_close(hooked_out, expected_out * 2)
