@@ -254,7 +254,11 @@ def handle_pre_6_0_config(cfg_dict: dict[str, Any]) -> dict[str, Any]:
         new_cfg.get("activation_fn") == "topk"
         and new_cfg.get("activation_fn_kwargs", {}).get("k") is not None
     ):
-        new_cfg["architecture"] = "topk"
+        # Older sparsify releases had a "signed" TopK option, which selects the
+        # top-k latents by magnitude and keeps their signs. That is the AbsTopK
+        # architecture, not the (unsigned) TopK one.
+        signed = new_cfg["activation_fn_kwargs"].get("signed", False)
+        new_cfg["architecture"] = "abstopk" if signed else "topk"
         new_cfg["k"] = new_cfg["activation_fn_kwargs"]["k"]
 
     if "normalize_activations" in new_cfg and isinstance(
@@ -277,7 +281,7 @@ def handle_pre_6_0_config(cfg_dict: dict[str, Any]) -> dict[str, Any]:
     config_class = get_sae_class(architecture)[1]
 
     sae_cfg_dict = filter_valid_dataclass_fields(new_cfg, config_class)
-    if architecture == "topk" and "activation_fn_kwargs" in new_cfg:
+    if architecture in ("topk", "abstopk") and "activation_fn_kwargs" in new_cfg:
         sae_cfg_dict["k"] = new_cfg["activation_fn_kwargs"]["k"]
 
     sae_cfg_dict["metadata"] = {
