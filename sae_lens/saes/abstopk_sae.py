@@ -220,7 +220,11 @@ class AbsTopKTrainingSAE(TopKTrainingSAE):
         # calculate_abstopk_aux_acts.
         # NOTE: checking the number of dead neurons will force a GPU sync, so
         # performance can likely be improved here
-        if dead_neuron_mask is None or (num_dead := int(dead_neuron_mask.sum())) == 0:
+        if (
+            self.cfg.aux_loss_coefficient == 0
+            or dead_neuron_mask is None
+            or (num_dead := int(dead_neuron_mask.sum())) == 0
+        ):
             return sae_out.new_tensor(0.0)
 
         residual = (sae_in - sae_out).detach()
