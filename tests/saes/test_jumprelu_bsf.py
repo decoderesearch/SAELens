@@ -40,7 +40,8 @@ def _identity_jumprelu_training_bsf(
 
 
 def _gaussian_kernel(x: float, bandwidth: float) -> float:
-    return math.exp(-2 * (x / bandwidth) ** 2) / (bandwidth * math.sqrt(2 * math.pi))
+    std = bandwidth / 2
+    return math.exp(-0.5 * (x / std) ** 2) / (std * math.sqrt(2 * math.pi))
 
 
 def _train_step_input(sae_in: torch.Tensor) -> TrainStepInput:
@@ -184,11 +185,18 @@ def test_JumpReLUTrainingBSF_bandwidth_scales_by_running_std_only_when_enabled(
     )
 
 
-@pytest.mark.parametrize(("kernel", "area"), [("gaussian", 0.5), ("rectangle", 1.0)])
-def test_JumpReLUTrainingBSF_ste_kernel_areas(kernel: str, area: float):
+@pytest.mark.parametrize("kernel", ["gaussian", "rectangle"])
+def test_JumpReLUTrainingBSF_ste_kernels_have_unit_area(kernel: str):
     x = torch.linspace(-5, 5, 200_001, dtype=torch.float64)
     values = _ste_kernel(x, torch.tensor(0.7, dtype=torch.float64), kernel)
-    assert torch.trapezoid(values, x).item() == pytest.approx(area, rel=1e-3)
+    assert torch.trapezoid(values, x).item() == pytest.approx(1.0, rel=1e-3)
+
+
+def test_JumpReLUTrainingBSF_gaussian_kernel_has_std_of_half_the_bandwidth():
+    x = torch.linspace(-5, 5, 200_001, dtype=torch.float64)
+    values = _ste_kernel(x, torch.tensor(0.7, dtype=torch.float64), "gaussian")
+    variance = torch.trapezoid(values * x**2, x).item()
+    assert variance == pytest.approx(0.35**2, rel=1e-3)
 
 
 def test_JumpReLUTrainingBSFConfig_rejects_unknown_kernel():

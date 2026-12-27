@@ -121,11 +121,12 @@ class JumpReLUTrainingBSFConfig(TrainingBSFConfig):
             l0_coefficient gives.
         jumprelu_kernel ("gaussian" | "rectangle"): Kernel of the straight-through
             estimator, which replaces the derivative of the step function in the
-            backward pass. With bandwidth b, "gaussian" is
-            exp(-2 * (x / b) ** 2) / (b * sqrt(2 * pi)), a Gaussian of standard
-            deviation b / 2 with total area 1/2, as in the public
-            block-sparse-featurizer code. "rectangle" is 1 / b on |x| < b / 2, with
-            total area 1, as in JumpReLUTrainingSAE.
+            backward pass. With bandwidth b, "gaussian" is the normal density with
+            mean 0 and standard deviation b / 2, and "rectangle" is 1 / b on
+            |x| < b / 2, as in JumpReLUTrainingSAE. Both have total area 1. The
+            public block-sparse-featurizer code divides the same Gaussian by
+            b * sqrt(2 * pi) rather than (b / 2) * sqrt(2 * pi), which gives it
+            total area 1/2 and straight-through gradients half as large as here.
         jumprelu_bandwidth (float): Bandwidth of the straight-through estimator. With
             jumprelu_bandwidth_scale_by_std (the default) this is a multiple of the
             running standard deviation of the block norms, so its scale differs from
@@ -349,7 +350,8 @@ def _ste_kernel(x: torch.Tensor, bandwidth: torch.Tensor, kernel: str) -> torch.
     """The straight-through estimator kernel, see JumpReLUTrainingBSFConfig."""
     if kernel == "rectangle":
         return rectangle(x / bandwidth) / bandwidth
-    return torch.exp(-2 * (x / bandwidth) ** 2) / (bandwidth * math.sqrt(2 * math.pi))
+    std = bandwidth / 2
+    return torch.exp(-0.5 * (x / std) ** 2) / (std * math.sqrt(2 * math.pi))
 
 
 class BlockStep(torch.autograd.Function):
