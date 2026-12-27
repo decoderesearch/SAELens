@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v6.60.9 (2026-12-27)
+
+### Performance
+
+* perf: skip AuxK when its coefficient is zero (#889) ([`f548ede`](https://github.com/decoderesearch/SAELens/commit/f548ededc89d014ecf73397ac5c53d80533d5f6f))
+
 ## v6.60.8 (2026-12-27)
 
 ### Fix
