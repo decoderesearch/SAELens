@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## v6.60.1 (2026-12-27)
+
+### Fix
+
+* fix: use Neuronpedia&#39;s model name in quick list links (#880) ([`0ef1b40`](https://github.com/decoderesearch/SAELens/commit/0ef1b40f042672771ce3685a72d40e281b22b509))
+
+* fix: apply the error term in TemporalSAE.forward (#875) ([`66b292a`](https://github.com/decoderesearch/SAELens/commit/66b292a6eaddfba230591685582ee8a0c5e849d0))
+
+* fix: validate seqpos_slice in MultiSAETrainingRunnerConfig (#874) ([`c05c34e`](https://github.com/decoderesearch/SAELens/commit/c05c34e20e000f7f84511dfd1ce23da571356493))
+
+* fix: record the training version in the SAE metadata (#873) ([`a3da313`](https://github.com/decoderesearch/SAELens/commit/a3da313570dde4142cd5d2b8f85521959bb6ec9a))
+
 ## v6.60.0 (2026-12-26)
 
 ### Feature
