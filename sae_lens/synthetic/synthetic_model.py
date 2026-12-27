@@ -502,11 +502,13 @@ class SyntheticModel(nn.Module):
         weights_path = path / SYNTHETIC_MODEL_WEIGHTS_FILENAME
         save_file(weights, weights_path)
 
-        # Save hierarchy if present
+        hierarchy_path = path / SYNTHETIC_MODEL_HIERARCHY_FILENAME
         if self.hierarchy is not None:
-            hierarchy_path = path / SYNTHETIC_MODEL_HIERARCHY_FILENAME
             with open(hierarchy_path, "w") as f:
                 json.dump(self.hierarchy.to_dict(), f, indent=2)
+        else:
+            # Otherwise load_from_disk would apply the previous model's hierarchy.
+            hierarchy_path.unlink(missing_ok=True)
 
     @classmethod
     def load_from_disk(

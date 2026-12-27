@@ -218,6 +218,29 @@ def test_upload_synthetic_model_with_path(
     mock_api.upload_file.assert_not_called()
 
 
+@pytest.mark.parametrize("has_hierarchy", [True, False])
+def test_upload_synthetic_model_replaces_or_deletes_the_remote_hierarchy(
+    monkeypatch: pytest.MonkeyPatch, has_hierarchy: bool
+) -> None:
+    hierarchy = HierarchyConfig(total_root_nodes=2, branching_factor=2, max_depth=1)
+    cfg = SyntheticModelConfig(
+        num_features=6, hidden_dim=3, hierarchy=hierarchy if has_hierarchy else None
+    )
+    mock_api = MagicMock()
+    monkeypatch.setattr(upload_module, "HfApi", lambda: mock_api)
+
+    upload_synthetic_model_to_huggingface(
+        SyntheticModel(cfg), "test/repo", hf_path="sub", add_default_readme=False
+    )
+
+    call_kwargs = mock_api.upload_folder.call_args.kwargs
+    assert call_kwargs["path_in_repo"] == "sub"
+    assert ("hierarchy.json" in call_kwargs["allow_patterns"]) == has_hierarchy
+    assert call_kwargs["delete_patterns"] == (
+        None if has_hierarchy else ["hierarchy.json"]
+    )
+
+
 def test_upload_synthetic_model_skip_readme(monkeypatch: pytest.MonkeyPatch) -> None:
     cfg = SyntheticModelConfig(
         num_features=32,
