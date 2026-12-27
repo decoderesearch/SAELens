@@ -17,7 +17,7 @@ from torch import nn
 from typing_extensions import override
 
 from sae_lens import logger
-from sae_lens.saes.sae import SAE, SAEConfig
+from sae_lens.saes.sae import SAE, SAEConfig, _disable_hooks
 
 
 def get_attention(query: torch.Tensor, key: torch.Tensor) -> torch.Tensor:
@@ -349,16 +349,10 @@ class TemporalSAE(SAE[TemporalSAEConfig]):
         )
         return sae_out
 
-    @override
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Full forward pass through TemporalSAE.
-
-        Returns complete reconstruction (predicted + novel).
-        """
-        # Encode
+    def _reconstruct(self, x: torch.Tensor) -> torch.Tensor:
+        """Reconstruct x from the sum of its predicted and novel codes."""
         z_novel, z_pred = self.encode_with_predictions(x)
 
-        # Decode the sum of predicted and novel codes.
         x_recons = torch.matmul(z_novel + z_pred, self.W_dec)
         if not self.cfg.tied_weights or self.cfg.apply_b_dec_to_input:
             x_recons = x_recons + self.b_dec
@@ -366,7 +360,23 @@ class TemporalSAE(SAE[TemporalSAEConfig]):
         # Apply output activation normalization (reverses input normalization)
         x_recons = self.run_time_activation_norm_fn_out(x_recons)
 
-        x_recons = self.reshape_fn_out(x_recons, self.d_head)
+        return self.reshape_fn_out(x_recons, self.d_head)
+
+    @override
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Full forward pass through TemporalSAE.
+
+        Returns complete reconstruction (predicted + novel).
+        """
+        x_recons = self._reconstruct(x)
+
+        if self.use_error_term:
+            with torch.no_grad():
+                # Recompute without hooks for true error term
+                with _disable_hooks(self):
+                    x_reconstruct_clean = self._reconstruct(x)
+                sae_error = self.hook_sae_error(x - x_reconstruct_clean)
+            x_recons = x_recons + sae_error
 
         return self.hook_sae_output(x_recons)
 
