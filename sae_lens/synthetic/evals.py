@@ -23,7 +23,6 @@ from sae_lens.training.activation_scaler import ActivationScaler
 from sae_lens.util import cosine_similarities
 
 
-@torch.no_grad()
 def mean_correlation_coefficient(
     features_a: torch.Tensor,
     features_b: torch.Tensor,
@@ -45,12 +44,12 @@ def mean_correlation_coefficient(
     Returns:
         MCC score in range [0, 1], where 1 indicates perfect alignment
     """
-    # The zero-norm guard underflows in fp16, and NumPy cannot consume bf16.
-    dtype = torch.promote_types(features_a.dtype, features_b.dtype)
-    if dtype in (torch.float16, torch.bfloat16):
-        dtype = torch.float32
-    with torch.autocast(features_a.device.type, enabled=False):
-        cos_sim = cosine_similarities(features_a.to(dtype), features_b.to(dtype)).abs()
+    # The outer .float() is needed since autocast can return bf16, which NumPy lacks.
+    cos_sim = (
+        cosine_similarities(features_a.detach().float(), features_b.detach().float())
+        .abs()
+        .float()
+    )
 
     # Convert to cost matrix for Hungarian algorithm (which minimizes)
     cost_matrix = 1 - cos_sim.cpu().numpy()
