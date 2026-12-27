@@ -36,8 +36,24 @@ def test_batch_topk_block_mask_selects_exactly_k_times_batch_size_blocks(k: floa
 
     mask = batch_topk_block_mask(block_norms, k=k)
 
-    assert mask.sum().item() == int(k * 50)
+    assert mask.sum().item() == round(k * 50)
     assert block_norms[mask == 1].min() > block_norms[mask == 0].max()
+
+
+@pytest.mark.parametrize(
+    ("k", "num_samples", "expected_active"),
+    [
+        (2.3, 100, 230),  # 2.3 * 100 is 229.99999999999997 in floating point
+        (0.29, 100, 29),  # 0.29 * 100 is 28.999999999999996 in floating point
+        (2.7, 1, 3),
+        (2.3, 1, 2),
+    ],
+)
+def test_batch_topk_block_mask_keeps_the_closest_number_of_blocks_to_k_per_sample(
+    k: float, num_samples: int, expected_active: int
+):
+    block_norms = torch.rand(num_samples, 16)
+    assert batch_topk_block_mask(block_norms, k=k).sum().item() == expected_active
 
 
 def test_BatchTopKTrainingBSF_encode_keeps_k_whole_blocks_per_sample_on_average():

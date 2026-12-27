@@ -15,7 +15,7 @@ from sae_lens.util import device_supports_float64
 
 def batch_topk_block_mask(block_norms: torch.Tensor, k: float) -> torch.Tensor:
     """
-    Select the int(k * num_samples) largest blocks across all samples.
+    Select the round(k * num_samples) largest blocks across all samples.
 
     Args:
         block_norms: Block norms of shape (..., n_blocks).
@@ -26,7 +26,7 @@ def batch_topk_block_mask(block_norms: torch.Tensor, k: float) -> torch.Tensor:
     """
     flat_norms = block_norms.flatten()
     num_samples = block_norms.shape[:-1].numel()
-    indices = flat_norms.topk(int(k * num_samples)).indices
+    indices = flat_norms.topk(round(k * num_samples)).indices
     mask = torch.zeros_like(flat_norms).scatter_(-1, indices, 1.0)
     return mask.reshape(block_norms.shape)
 
