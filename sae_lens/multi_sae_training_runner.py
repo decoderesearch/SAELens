@@ -41,6 +41,7 @@ from sae_lens.config import (
     HfDataset,
     LoggingConfig,
     SAETrainerConfig,
+    _validate_seqpos,
     _warn_n_batches_in_buffer_deprecated,
 )
 from sae_lens.constants import RUNNER_CFG_FILENAME, SPARSITY_FILENAME
@@ -256,6 +257,8 @@ class MultiSAETrainingRunnerConfig:
         if self.checkpoint_path is not None:
             unique_id = self.logger.wandb_id or uuid.uuid4().hex[:8]
             self.checkpoint_path = f"{self.checkpoint_path}/{unique_id}"
+
+        _validate_seqpos(seqpos=self.seqpos_slice, context_size=self.context_size)
 
         if isinstance(self.exclude_special_tokens, list) and not all(
             isinstance(x, int) for x in self.exclude_special_tokens
