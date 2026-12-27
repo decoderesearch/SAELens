@@ -8,7 +8,7 @@ import sys
 from collections import defaultdict
 from collections.abc import Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -866,6 +866,18 @@ def get_saes_from_regex(
     ]
 
 
+# the EvalConfig metrics which can each be requested with a CLI flag of the same name
+_COMPUTE_FLAGS = (
+    "compute_kl",
+    "compute_ce_loss",
+    "compute_l2_norms",
+    "compute_sparsity_metrics",
+    "compute_variance_metrics",
+    "compute_featurewise_density_statistics",
+    "compute_featurewise_weight_based_metrics",
+)
+
+
 def nested_dict() -> defaultdict[Any, Any]:
     return defaultdict(nested_dict)
 
@@ -881,7 +893,14 @@ def multiple_evals(
     ctx_lens: list[int] = [128],
     output_dir: str = "eval_results",
     verbose: bool = False,
+    compute_metrics: list[str] | None = None,
 ) -> list[dict[str, Any]]:
+    """
+    Run evals on every pretrained SAE matching the patterns.
+
+    `compute_metrics` names the `EvalConfig.compute_*` metrics to compute. All of
+    them are computed if it's empty or None.
+    """
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     filtered_saes = get_saes_from_regex(sae_regex_pattern, sae_block_pattern)
@@ -898,6 +917,10 @@ def multiple_evals(
         n_eval_reconstruction_batches=n_eval_reconstruction_batches,
         n_eval_sparsity_variance_batches=n_eval_sparsity_variance_batches,
     )
+    if compute_metrics:
+        eval_config = replace(
+            eval_config, **{flag: flag in compute_metrics for flag in _COMPUTE_FLAGS}
+        )
 
     current_model = None
     current_model_key = None
@@ -991,6 +1014,7 @@ def run_evaluations(args: argparse.Namespace) -> list[dict[str, Any]]:
         ctx_lens=args.ctx_lens,
         output_dir=args.output_dir,
         verbose=args.verbose,
+        compute_metrics=[flag for flag in _COMPUTE_FLAGS if getattr(args, flag, False)],
     )
 
 
@@ -1041,7 +1065,11 @@ def process_results(
 
 
 def process_args(args: list[str]) -> argparse.Namespace:
-    arg_parser = argparse.ArgumentParser(description="Run evaluations on SAEs")
+    arg_parser = argparse.ArgumentParser(
+        description="Run evaluations on SAEs",
+        epilog="All metrics are computed unless one or more --compute_* flags are "
+        "given, in which case only those are computed.",
+    )
     arg_parser.add_argument(
         "sae_regex_pattern",
         type=str,
