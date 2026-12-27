@@ -160,60 +160,61 @@ class MatryoshkaBatchTopKTrainingSAE(BatchTopKTrainingSAE):
         hidden_pre: torch.Tensor,
         dead_neuron_mask: torch.Tensor | None,
     ) -> torch.Tensor:
-        # calculate a separate aux loss for each new matryoshka portion of the SAE
         if (
-            self.cfg.aux_loss_coefficient != 0
-            and dead_neuron_mask is not None
-            and int(dead_neuron_mask.sum()) > 0
+            self.cfg.aux_loss_coefficient == 0
+            or dead_neuron_mask is None
+            or int(dead_neuron_mask.sum()) == 0
         ):
-            k_aux = sae_in.shape[-1] // 2
-            prev_width = 0
-            aux_losses = []
+            return sae_out.new_tensor(0.0)
 
-            # Normalize decoder weights once to avoid repeated computation across levels,
-            # leaving zero-norm rows as they are rather than dividing 0 by 0
-            norms = self.W_dec.norm(dim=-1, keepdim=True)
-            scaled_W_dec = (
-                self.W_dec / torch.where(norms == 0, torch.ones_like(norms), norms)
-                if self.cfg.rescale_acts_by_decoder_norm
-                else self.W_dec
-            )
-            # TODO: find a way to implement this without needing to recalculate the SAE output for each level
-            # may need to wait for a refactor in the next release of sae_lens for a clean way to do this
-            for width, partial_sae_out in self._iterable_decode(
-                feature_acts, include_outer_loss=True
-            ):
-                partial_dead_neuron_mask = dead_neuron_mask[prev_width:width]
-                partial_num_dead = int(partial_dead_neuron_mask.sum())
-                if partial_num_dead == 0:
-                    prev_width = width
-                    continue
+        # Calculate a separate aux loss for each new matryoshka portion of the SAE.
+        k_aux = sae_in.shape[-1] // 2
+        prev_width = 0
+        aux_losses = []
 
-                # Reduce the scale of the loss if there are a small number of dead latents
-                scale = min(partial_num_dead / k_aux, 1.0)
-                partial_k_aux = min(k_aux, partial_num_dead)
-                partial_hidden_pre = hidden_pre[..., prev_width:width]
-                residual = (sae_in - partial_sae_out).detach()
-                auxk_acts = calculate_topk_aux_acts(
-                    k_aux=partial_k_aux,
-                    hidden_pre=partial_hidden_pre,
-                    dead_neuron_mask=partial_dead_neuron_mask,
-                )
-
-                # Encourage the top ~50% of dead latents to predict the residual of the
-                # top k living latents
-                recons = act_times_W_dec(
-                    auxk_acts,
-                    scaled_W_dec[prev_width:width],
-                    rescale_acts_by_decoder_norm=False,
-                )
-                recons = self.reshape_fn_out(recons, self.d_head)
-                auxk_loss = (recons - residual).pow(2).sum(dim=-1).mean()
-                aux_losses.append(scale * auxk_loss)
+        # Normalize decoder weights once to avoid repeated computation across levels,
+        # leaving zero-norm rows as they are rather than dividing 0 by 0
+        norms = self.W_dec.norm(dim=-1, keepdim=True)
+        scaled_W_dec = (
+            self.W_dec / torch.where(norms == 0, torch.ones_like(norms), norms)
+            if self.cfg.rescale_acts_by_decoder_norm
+            else self.W_dec
+        )
+        # TODO: find a way to implement this without needing to recalculate the SAE output for each level
+        # may need to wait for a refactor in the next release of sae_lens for a clean way to do this
+        for width, partial_sae_out in self._iterable_decode(
+            feature_acts, include_outer_loss=True
+        ):
+            partial_dead_neuron_mask = dead_neuron_mask[prev_width:width]
+            partial_num_dead = int(partial_dead_neuron_mask.sum())
+            if partial_num_dead == 0:
                 prev_width = width
-            stacked_losses = torch.stack(aux_losses)
-            return self.cfg.aux_loss_coefficient * stacked_losses.sum()
-        return sae_out.new_tensor(0.0)
+                continue
+
+            # Reduce the scale of the loss if there are a small number of dead latents
+            scale = min(partial_num_dead / k_aux, 1.0)
+            partial_k_aux = min(k_aux, partial_num_dead)
+            partial_hidden_pre = hidden_pre[..., prev_width:width]
+            residual = (sae_in - partial_sae_out).detach()
+            auxk_acts = calculate_topk_aux_acts(
+                k_aux=partial_k_aux,
+                hidden_pre=partial_hidden_pre,
+                dead_neuron_mask=partial_dead_neuron_mask,
+            )
+
+            # Encourage the top ~50% of dead latents to predict the residual of the
+            # top k living latents
+            recons = act_times_W_dec(
+                auxk_acts,
+                scaled_W_dec[prev_width:width],
+                rescale_acts_by_decoder_norm=False,
+            )
+            recons = self.reshape_fn_out(recons, self.d_head)
+            auxk_loss = (recons - residual).pow(2).sum(dim=-1).mean()
+            aux_losses.append(scale * auxk_loss)
+            prev_width = width
+        stacked_losses = torch.stack(aux_losses)
+        return self.cfg.aux_loss_coefficient * stacked_losses.sum()
 
 
 def _validate_matryoshka_config(cfg: MatryoshkaBatchTopKTrainingSAEConfig) -> None:
