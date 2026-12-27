@@ -2216,22 +2216,22 @@ def test_run_evals_cli(tmp_path: Path):
         )
 
 
+ALL_COMPUTE_METRICS = {
+    "compute_kl",
+    "compute_ce_loss",
+    "compute_l2_norms",
+    "compute_sparsity_metrics",
+    "compute_variance_metrics",
+    "compute_featurewise_density_statistics",
+    "compute_featurewise_weight_based_metrics",
+}
+
+
 @pytest.mark.parametrize(
     ("flags", "expected"),
     [
-        (
-            [],
-            {
-                "compute_kl",
-                "compute_ce_loss",
-                "compute_l2_norms",
-                "compute_sparsity_metrics",
-                "compute_variance_metrics",
-                "compute_featurewise_density_statistics",
-                "compute_featurewise_weight_based_metrics",
-            },
-        ),
-        (["--compute_kl"], {"compute_kl"}),
+        ([], ALL_COMPUTE_METRICS),
+        *[([f"--{metric}"], {metric}) for metric in sorted(ALL_COMPUTE_METRICS)],
         (
             ["--compute_l2_norms", "--compute_sparsity_metrics"],
             {"compute_l2_norms", "compute_sparsity_metrics"},
