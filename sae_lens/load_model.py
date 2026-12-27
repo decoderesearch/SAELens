@@ -1,6 +1,8 @@
 from typing import Any, Callable, Literal, NamedTuple, cast
 
 import torch
+import transformers
+from packaging.version import Version
 from transformer_lens.hook_points import HookPoint
 from transformer_lens.model_bridge import TransformerBridge
 from transformers import AutoModelForCausalLM, AutoTokenizer, PreTrainedTokenizerBase
@@ -12,6 +14,7 @@ from sae_lens.transformer_lens_compat import (
     get_tokens_with_bos_removed,
     lm_cross_entropy_loss,
 )
+from sae_lens.util import str_to_dtype
 
 try:
     from transformer_lens import HookedTransformer
@@ -73,12 +76,83 @@ class Output(NamedTuple):
     loss: torch.Tensor
 
 
+_HF_TOKENIZER_KWARGS = (
+    "trust_remote_code",
+    "revision",
+    "token",
+    "cache_dir",
+    "local_files_only",
+    "subfolder",
+)
+
+_HF_MODEL_KWARGS = (
+    "trust_remote_code",
+    "revision",
+    "token",
+    "cache_dir",
+    "local_files_only",
+    "subfolder",
+    "device_map",
+    "max_memory",
+    "offload_folder",
+)
+
+_HF_ONLY_KWARGS = (
+    "torch_dtype",
+    "device_map",
+    "max_memory",
+    "offload_folder",
+    "subfolder",
+    "token",
+    "cache_dir",
+    "local_files_only",
+    "trust_remote_code",
+    "revision",
+)
+
+
+def _resolve_hooked_transformer_custom_hf_kwargs(
+    hf_model_id: str,
+    kwargs: dict[str, Any],
+) -> dict[str, Any]:
+    """Load custom HF model/tokenizer into `kwargs` and strip HF-only kwargs for HookedTransformer."""
+    hf_tok_kwargs = {k: kwargs[k] for k in _HF_TOKENIZER_KWARGS if k in kwargs}
+    hf_model_kwargs = {k: kwargs[k] for k in _HF_MODEL_KWARGS if k in kwargs}
+
+    dtype_key = (
+        "dtype"
+        if Version(transformers.__version__) >= Version("4.56.0")
+        else "torch_dtype"
+    )
+    if "torch_dtype" in kwargs:
+        hf_model_kwargs[dtype_key] = kwargs.pop("torch_dtype")
+    elif "dtype" in kwargs:
+        dtype_val = kwargs["dtype"]
+        hf_model_kwargs[dtype_key] = (
+            str_to_dtype(dtype_val) if isinstance(dtype_val, str) else dtype_val
+        )
+
+    for key in _HF_ONLY_KWARGS:
+        kwargs.pop(key, None)
+
+    if kwargs.get("hf_model") is None:
+        kwargs["hf_model"] = AutoModelForCausalLM.from_pretrained(
+            hf_model_id, **hf_model_kwargs
+        )
+    if kwargs.get("tokenizer") is None:
+        kwargs["tokenizer"] = AutoTokenizer.from_pretrained(
+            hf_model_id, **hf_tok_kwargs
+        )
+    return kwargs
+
+
 def load_model(
     model_class_name: str,
     model_name: str,
     device: str | torch.device | None = None,
     model_from_pretrained_kwargs: dict[str, Any] | None = None,
     hook_names: list[str] | None = None,
+    tl_base_model_name: str | None = None,
 ) -> HookedRootModule:
     """
     Load a model and wrap it in the appropriate HookedRootModule.
@@ -93,10 +167,11 @@ def load_model(
     `HookedMamba`, whose hook points are part of the architecture rather than
     `register_forward_hook` calls.
     """
-    model_from_pretrained_kwargs = model_from_pretrained_kwargs or {}
+    kwargs = dict(model_from_pretrained_kwargs or {})
+    tl_base_model_name = tl_base_model_name or None
 
-    if "n_devices" in model_from_pretrained_kwargs:
-        n_devices = model_from_pretrained_kwargs["n_devices"]
+    if "n_devices" in kwargs:
+        n_devices = kwargs["n_devices"]
         if n_devices > 1:
             logger.info("MODEL LOADING:")
             logger.info("Setting model device to cuda for d_devices")
@@ -111,17 +186,26 @@ def load_model(
                 "which removed HookedTransformer. Use model_class_name='TransformerBridge' "
                 "or 'AutoModelForCausalLM' instead, or install transformer-lens<4.0."
             )
+        if isinstance(kwargs.get("hf_model"), str):
+            if not kwargs["hf_model"]:
+                raise ValueError("hf_model cannot be an empty string")
+            hf_model_id = kwargs.pop("hf_model")
+            target_tl_model_name = tl_base_model_name or model_name
+            _resolve_hooked_transformer_custom_hf_kwargs(hf_model_id, kwargs)
+        elif tl_base_model_name is not None and tl_base_model_name != model_name:
+            target_tl_model_name = tl_base_model_name
+            _resolve_hooked_transformer_custom_hf_kwargs(model_name, kwargs)
+        else:
+            target_tl_model_name = model_name
         return HookedTransformer.from_pretrained_no_processing(
-            model_name=model_name, device=device, **model_from_pretrained_kwargs
+            model_name=target_tl_model_name, device=device, **kwargs
         )
     if model_class_name == "TransformerBridge":
         # TransformerBridge rejects `device` together with `device_map`, since
         # `device_map` already says where the weights go
-        if model_from_pretrained_kwargs.get("device_map") is not None:
+        if kwargs.get("device_map") is not None:
             device = None
-        bridge = boot_transformer_bridge(
-            model_name, device=device, **model_from_pretrained_kwargs
-        )
+        bridge = boot_transformer_bridge(model_name, device=device, **kwargs)
         # TransformerBridge isn't a HookedRootModule subclass, but provides the same
         # hook API (hook_dict, run_with_cache, run_with_hooks, ...)
         return cast(HookedRootModule, bridge)
@@ -140,19 +224,15 @@ def load_model(
         # HookedMamba has incorrect typing information, so we need to cast the type here
         return cast(
             HookedRootModule,
-            HookedMamba.from_pretrained(
-                model_name, device=cast(Any, device), **model_from_pretrained_kwargs
-            ),
+            HookedMamba.from_pretrained(model_name, device=cast(Any, device), **kwargs),
         )
     if model_class_name == "AutoModelForCausalLM":
-        hf_model = AutoModelForCausalLM.from_pretrained(
-            model_name, **model_from_pretrained_kwargs
-        )
+        hf_model = AutoModelForCausalLM.from_pretrained(model_name, **kwargs)
         # When the user passes an explicit `device_map`, accelerate has already
         # placed the weights — calling .to(device) afterwards would either
         # error or undo the sharding. `device_map=None` means the user opted
         # out, so treat it the same as not passing the kwarg at all.
-        if model_from_pretrained_kwargs.get("device_map") is None:
+        if kwargs.get("device_map") is None:
             hf_model = hf_model.to(device)  # type: ignore
         tokenizer = AutoTokenizer.from_pretrained(model_name)
         return HookedProxyLM(hf_model, tokenizer, hook_names=hook_names)

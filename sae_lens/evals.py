@@ -866,6 +866,9 @@ def get_saes_from_regex(
     ]
 
 
+_UNSET = object()
+
+
 def nested_dict() -> defaultdict[Any, Any]:
     return defaultdict(nested_dict)
 
@@ -900,7 +903,7 @@ def multiple_evals(
     )
 
     current_model = None
-    current_model_str = None
+    current_model_key: object = _UNSET
     for sae_release_name, sae_id, _, _ in tqdm(filtered_saes):
         sae = SAE.from_pretrained(
             release=sae_release_name,  # see other options in sae_lens/pretrained_saes.yaml
@@ -911,14 +914,29 @@ def multiple_evals(
         # move SAE to device if not there already
         sae.to(device)
 
-        if current_model_str != sae.cfg.metadata.model_name:
+        tl_base_model_name = (
+            sae.cfg.metadata.tl_base_model_name
+            if isinstance(sae.cfg.metadata.tl_base_model_name, str)
+            and sae.cfg.metadata.tl_base_model_name
+            else None
+        )
+        model_cache_key = (sae.cfg.metadata.model_name, tl_base_model_name)
+        if (
+            sae.cfg.metadata.model_name is not None
+            and current_model_key != model_cache_key
+        ):
             del current_model  # potentially saves GPU memory
-            current_model_str = sae.cfg.metadata.model_name
+            current_model_key = model_cache_key
+            load_kwargs: dict[str, Any] = {
+                "device": device,
+                "model_from_pretrained_kwargs": sae.cfg.metadata.model_from_pretrained_kwargs,
+            }
+            if tl_base_model_name is not None:
+                load_kwargs["tl_base_model_name"] = tl_base_model_name
             current_model = load_model(
                 default_model_class_name(),
-                current_model_str,
-                device=device,
-                model_from_pretrained_kwargs=sae.cfg.metadata.model_from_pretrained_kwargs,
+                sae.cfg.metadata.model_name,
+                **load_kwargs,
             )
         assert current_model is not None
 
