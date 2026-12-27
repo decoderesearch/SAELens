@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v6.60.6 (2026-12-27)
+
+### Fix
+
+* fix: round BatchTopK activation count to the nearest integer (#888) ([`064960e`](https://github.com/decoderesearch/SAELens/commit/064960e7c7e517a25a5f512c4ffc2a9fbca7f6b3))
+
 ## v6.60.5 (2026-12-27)
 
 ### Fix
