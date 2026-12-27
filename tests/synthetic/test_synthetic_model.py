@@ -469,14 +469,15 @@ def test_synthetic_model_to_moves_all_sampling_tensors():
 
     generator = model.activation_generator
     assert model.correlation_matrix is not None
-    assert generator.low_rank_correlation is not None
-    assert generator.correlation_thresholds is not None
+    assert generator.correlation_factor is not None
+    assert generator.correlation_diag_sqrt is not None
     for tensor in [
         generator.firing_probabilities,
         generator.std_firing_magnitudes,
         generator.mean_firing_magnitudes,
         generator.correlation_thresholds,
-        *generator.low_rank_correlation,
+        generator.correlation_factor,
+        generator.correlation_diag_sqrt,
         *model.correlation_matrix,
     ]:
         assert tensor.device.type == "meta"

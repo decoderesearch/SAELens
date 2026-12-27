@@ -348,7 +348,9 @@ class SyntheticModel(nn.Module):
             seed=self.cfg.seed,
         )
 
-    def _create_activation_generator(self) -> ActivationGenerator:
+    def _create_activation_generator(
+        self, use_sparse_tensors: bool = False
+    ) -> ActivationGenerator:
         """Create activation generator from config."""
         # Compute seed offsets to avoid coupling between random generators
         base_seed = self.cfg.seed
@@ -393,30 +395,26 @@ class SyntheticModel(nn.Module):
             self.cfg.num_features, self.cfg.mean_firing_magnitudes, seed=mean_mag_seed
         )
 
-        return self._build_activation_generator(
+        # Get correlation matrix input
+        correlation_input = None
+        if self.correlation_matrix is not None:
+            correlation_input = self.correlation_matrix
+
+        # Get hierarchy modifier
+        modifier = None
+        if self.hierarchy is not None:
+            modifier = self.hierarchy.modifier
+
+        return ActivationGenerator(
+            num_features=self.cfg.num_features,
             firing_probabilities=firing_probs,
             std_firing_magnitudes=std_magnitudes,
             mean_firing_magnitudes=mean_magnitudes,
-        )
-
-    def _build_activation_generator(
-        self,
-        firing_probabilities: torch.Tensor,
-        std_firing_magnitudes: torch.Tensor,
-        mean_firing_magnitudes: torch.Tensor,
-    ) -> ActivationGenerator:
-        """Create activation generator from the given per-feature tensors."""
-        return ActivationGenerator(
-            num_features=self.cfg.num_features,
-            firing_probabilities=firing_probabilities,
-            std_firing_magnitudes=std_firing_magnitudes,
-            mean_firing_magnitudes=mean_firing_magnitudes,
-            modify_activations=(
-                self.hierarchy.modifier if self.hierarchy is not None else None
-            ),
-            correlation_matrix=self.correlation_matrix,
+            modify_activations=modifier,
+            correlation_matrix=correlation_input,
             device=self.device,
             dtype=self.cfg.dtype,
+            use_sparse_tensors=use_sparse_tensors,
         )
 
     @torch.no_grad()
@@ -582,18 +580,15 @@ class SyntheticModel(nn.Module):
             device=device,
         )
 
-        # Rebuild the generator from the saved values, since the config may draw
-        # different ones. Models saved by older versions have no magnitudes.
-        generator = model.activation_generator
-        model.activation_generator = model._build_activation_generator(
-            firing_probabilities=weights["firing_probabilities"],
-            std_firing_magnitudes=weights.get(
-                "std_firing_magnitudes", generator.std_firing_magnitudes
-            ),
-            mean_firing_magnitudes=weights.get(
-                "mean_firing_magnitudes", generator.mean_firing_magnitudes
-            ),
-        )
+        # Override firing stats with saved values, since the config may draw different
+        # ones. Models saved by older versions have no magnitudes.
+        for name in (
+            "firing_probabilities",
+            "std_firing_magnitudes",
+            "mean_firing_magnitudes",
+        ):
+            if name in weights:
+                setattr(model.activation_generator, name, weights[name])
 
         return model
 

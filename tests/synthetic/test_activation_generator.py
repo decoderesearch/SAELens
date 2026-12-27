@@ -796,7 +796,6 @@ def test_ActivationGenerator_to_moves_full_correlation_matrix():
     generator.to("meta")
 
     assert generator.correlation_matrix is not None
-    assert generator.correlation_thresholds is not None
     assert generator.correlation_matrix.device.type == "meta"
     assert generator.correlation_thresholds.device.type == "meta"
     assert generator.firing_probabilities.device.type == "meta"
