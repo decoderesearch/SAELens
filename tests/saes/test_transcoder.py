@@ -762,6 +762,34 @@ def test_transcoder_forward_pass_calls_hooks(
     assert "hook_sae_recons" in cache
 
 
+@pytest.mark.parametrize(
+    "build_cfg, sae_class",
+    [
+        (build_transcoder_cfg, Transcoder),
+        (build_skip_transcoder_cfg, SkipTranscoder),
+        (build_jumprelu_transcoder_cfg, JumpReLUTranscoder),
+        (build_jumprelu_skip_transcoder_cfg, JumpReLUSkipTranscoder),
+        (build_topk_transcoder_cfg, TopKTranscoder),
+        (build_topk_skip_transcoder_cfg, TopKSkipTranscoder),
+    ],
+)
+def test_transcoder_forward_with_activations_passes_output_through_hook_sae_output(
+    build_cfg: Callable[[], TranscoderConfig], sae_class: type[Transcoder]
+):
+    sae = sae_class(build_cfg())
+    random_params(sae)
+    x = torch.randn(8, sae.cfg.d_in)
+    expected_out = sae(x)
+
+    def double(out: torch.Tensor, hook: Any) -> torch.Tensor:  # noqa: ARG001
+        return out * 2
+
+    with sae.hooks(fwd_hooks=[("hook_sae_output", double)]):
+        hooked_out, _ = sae.forward_with_activations(x)
+
+    assert_close(hooked_out, expected_out * 2)
+
+
 class TestTopKTranscoder:
     @pytest.mark.parametrize(
         "sae_class, cfg_class, architecture",
