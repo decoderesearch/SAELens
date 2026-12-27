@@ -6,7 +6,7 @@ import torch
 from sae_lens.constants import DTYPE_MAP
 from sae_lens.saes.sae import SAE
 from sae_lens.saes.temporal_sae import ManualAttention, TemporalSAE
-from tests.helpers import assert_close, build_temporal_sae_cfg
+from tests.helpers import assert_close, build_temporal_sae_cfg, random_params
 
 
 def test_TemporalSAE_initialization():
@@ -53,6 +53,27 @@ def test_TemporalSAE_forward_pass_calls_hooks():
     assert "hook_sae_acts_pre" in cache
     assert_close(cache["hook_sae_acts_post"], sae.encode(x))
     assert_close(cache["hook_sae_output"], out)
+
+
+def test_TemporalSAE_forward_with_error_term_returns_input():
+    sae = TemporalSAE(build_temporal_sae_cfg(dtype="float32"))
+    random_params(sae)
+    sae._use_error_term = True
+    x = torch.randn(4, 16, sae.cfg.d_in)
+
+    assert_close(sae(x), x, atol=1e-5)
+
+
+def test_TemporalSAE_forward_with_error_term_fires_hook_sae_error():
+    sae = TemporalSAE(build_temporal_sae_cfg(dtype="float32"))
+    random_params(sae)
+    sae._use_error_term = True
+    x = torch.randn(4, 16, sae.cfg.d_in)
+
+    _, cache = sae.run_with_cache(x)
+
+    sae._use_error_term = False
+    assert_close(cache["hook_sae_error"], x - sae(x), atol=1e-5)
 
 
 @pytest.mark.parametrize("tied_weights", [True, False])

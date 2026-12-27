@@ -41,7 +41,7 @@ def _update_sae_lens_training_version(sae: TrainingSAE[Any]) -> None:
     """
     Make sure we record the version of SAELens used for the training run
     """
-    sae.cfg.sae_lens_training_version = str(__version__)
+    sae.cfg.metadata.sae_lens_training_version = str(__version__)
 
 
 class SaveCheckpointFn(Protocol):

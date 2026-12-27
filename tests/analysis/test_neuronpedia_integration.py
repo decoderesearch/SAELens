@@ -14,7 +14,7 @@ from sae_lens.analysis.neuronpedia_integration import (
     open_neuronpedia_feature_dashboard,
 )
 from sae_lens.saes.sae import SAE
-from sae_lens.saes.standard_sae import StandardSAEConfig
+from sae_lens.saes.standard_sae import StandardSAE, StandardSAEConfig
 
 
 def test_get_neuronpedia_feature():
@@ -57,6 +57,22 @@ def test_get_neuronpedia_quick_list(
     ]
     expected_features_encoded = urllib.parse.quote(json.dumps(expected_features))
     assert f"features={expected_features_encoded}" in url
+
+
+@patch("sae_lens.analysis.neuronpedia_integration.webbrowser.open")
+def test_get_neuronpedia_quick_list_uses_the_neuronpedia_model_name(
+    mock_open: MagicMock,  # noqa: ARG001
+):
+    sae = StandardSAE(StandardSAEConfig(d_in=4, d_sae=8))
+    sae.cfg.metadata.model_name = "meta-llama/Llama-3.1-8B"
+    sae.cfg.metadata.neuronpedia_id = "llama3.1-8b/0-llamascope-res-32k"
+
+    url = get_neuronpedia_quick_list(sae, [10])
+
+    query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+    assert json.loads(query["features"][0]) == [
+        {"modelId": "llama3.1-8b", "layer": "0-llamascope-res-32k", "index": "10"}
+    ]
 
 
 @patch("sae_lens.analysis.neuronpedia_integration.webbrowser.open")

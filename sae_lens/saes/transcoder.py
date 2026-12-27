@@ -177,6 +177,25 @@ class Transcoder(SAE[TranscoderConfig]):
         sae_out = self.decode(feature_acts)
         return sae_out, feature_acts
 
+    # The SAE versions of these methods assume the output is in the same space as the
+    # input, so for a transcoder they would silently change its output.
+    @override
+    def fold_activation_norm_scaling_factor(self, scaling_factor: float) -> None:
+        raise NotImplementedError(
+            "Folding activation norm scaling factor is not supported for transcoders"
+        )
+
+    @override
+    def fold_activation_whitening(
+        self,
+        mean: torch.Tensor,
+        whitening_matrix: torch.Tensor,
+        unwhitening_matrix: torch.Tensor,
+    ) -> None:
+        raise NotImplementedError(
+            "Folding activation whitening is not supported for transcoders"
+        )
+
     @property
     def d_out(self) -> int:
         """Output dimension of the transcoder."""

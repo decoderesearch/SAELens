@@ -1,5 +1,49 @@
 # CHANGELOG
 
+## v6.60.5 (2026-12-27)
+
+### Fix
+
+* fix: keep SyntheticModel firing statistics in save/load and .to() (#865) ([`6186268`](https://github.com/decoderesearch/SAELens/commit/618626891d47b077148118fdd6cb37a9092160d1))
+
+* fix: use the sequence settings from the SAE metadata in ActivationsStore.from_sae (#885) ([`7a1a9e4`](https://github.com/decoderesearch/SAELens/commit/7a1a9e46e1c401c719a62c976e2fee5b4095ebca))
+
+* fix: reload the model in multiple_evals when model_from_pretrained_kwargs differ (#882) ([`b826613`](https://github.com/decoderesearch/SAELens/commit/b826613de490a5f65cc9fa946ac5fda681806438))
+
+## v6.60.4 (2026-12-27)
+
+### Fix
+
+* fix: clear stale hierarchies when overwriting synthetic models (#879) ([`3ccc3df`](https://github.com/decoderesearch/SAELens/commit/3ccc3dfc05c1e63a6ad697290a052ca43a93c1e3))
+
+* fix(analysis): unsqueeze 1D token tensors in compute_exclusion_mask (#876) ([`d9aaf6f`](https://github.com/decoderesearch/SAELens/commit/d9aaf6f9921f13ecdb741d4ce409c2dcb304c389))
+
+## v6.60.3 (2026-12-27)
+
+### Fix
+
+* fix(transcoder): raise an error when folding activation scaling or whitening (#871) ([`b7f81c9`](https://github.com/decoderesearch/SAELens/commit/b7f81c96e22298294c37cba01c679e1be2181ad9))
+
+## v6.60.2 (2026-12-27)
+
+### Fix
+
+* fix: load signed sparsify TopK SAEs as AbsTopK (#872) ([`71ca97a`](https://github.com/decoderesearch/SAELens/commit/71ca97a69f2a3ab8b56e61fe3419b11d7d99d6c1))
+
+* fix: keep repaired correlation matrices positive definite in float32 (#869) ([`fab4522`](https://github.com/decoderesearch/SAELens/commit/fab45229386f3565d6d79e028b1253819eac58db))
+
+## v6.60.1 (2026-12-27)
+
+### Fix
+
+* fix: use Neuronpedia&#39;s model name in quick list links (#880) ([`0ef1b40`](https://github.com/decoderesearch/SAELens/commit/0ef1b40f042672771ce3685a72d40e281b22b509))
+
+* fix: apply the error term in TemporalSAE.forward (#875) ([`66b292a`](https://github.com/decoderesearch/SAELens/commit/66b292a6eaddfba230591685582ee8a0c5e849d0))
+
+* fix: validate seqpos_slice in MultiSAETrainingRunnerConfig (#874) ([`c05c34e`](https://github.com/decoderesearch/SAELens/commit/c05c34e20e000f7f84511dfd1ce23da571356493))
+
+* fix: record the training version in the SAE metadata (#873) ([`a3da313`](https://github.com/decoderesearch/SAELens/commit/a3da313570dde4142cd5d2b8f85521959bb6ec9a))
+
 ## v6.60.0 (2026-12-26)
 
 ### Feature

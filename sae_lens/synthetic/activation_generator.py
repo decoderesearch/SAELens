@@ -38,8 +38,8 @@ class ActivationGenerator(nn.Module):
     mean_firing_magnitudes: torch.Tensor
     modify_activations: _ModifierWrapper | None
     correlation_matrix: torch.Tensor | None
-    low_rank_correlation: tuple[torch.Tensor, torch.Tensor] | None
-    correlation_thresholds: torch.Tensor | None
+    correlation_factor: torch.Tensor | None
+    correlation_diag_sqrt: torch.Tensor | None
     use_sparse_tensors: bool
 
     def __init__(
@@ -82,19 +82,26 @@ class ActivationGenerator(nn.Module):
         """
         super().__init__()
         self.num_features = num_features
-        self.firing_probabilities = _to_tensor(
-            firing_probabilities, num_features, device, dtype
+        # Buffers so .to() moves them, non-persistent to keep them out of state_dict()
+        self.register_buffer(
+            "firing_probabilities",
+            _to_tensor(firing_probabilities, num_features, device, dtype),
+            persistent=False,
         )
-        self.std_firing_magnitudes = _to_tensor(
-            std_firing_magnitudes, num_features, device, dtype
+        self.register_buffer(
+            "std_firing_magnitudes",
+            _to_tensor(std_firing_magnitudes, num_features, device, dtype),
+            persistent=False,
         )
-        self.mean_firing_magnitudes = _to_tensor(
-            mean_firing_magnitudes, num_features, device, dtype
+        self.register_buffer(
+            "mean_firing_magnitudes",
+            _to_tensor(mean_firing_magnitudes, num_features, device, dtype),
+            persistent=False,
         )
+        self.register_buffer("correlation_matrix", None, persistent=False)
+        self.register_buffer("correlation_factor", None, persistent=False)
+        self.register_buffer("correlation_diag_sqrt", None, persistent=False)
         self.modify_activations = _normalize_modifiers(modify_activations)
-        self.correlation_thresholds = None
-        self.correlation_matrix = None
-        self.low_rank_correlation = None
         self.use_sparse_tensors = use_sparse_tensors
 
         if correlation_matrix is not None:
@@ -112,15 +119,14 @@ class ActivationGenerator(nn.Module):
                     correlation_factor, correlation_diag, num_features
                 )
                 # Pre-compute sqrt for efficiency (used every sample call)
-                self.low_rank_correlation = (
-                    correlation_factor,
-                    correlation_diag.sqrt(),
-                )
+                self.correlation_factor = correlation_factor
+                self.correlation_diag_sqrt = correlation_diag.sqrt()
 
-            # Vectorized inverse normal CDF: norm.ppf(1-p) = sqrt(2) * erfinv(1 - 2*p)
-            self.correlation_thresholds = math.sqrt(2) * torch.erfinv(
-                1 - 2 * self.firing_probabilities
-            )
+    @property
+    def correlation_thresholds(self) -> torch.Tensor:
+        """Thresholds above which correlated Gaussian samples count as firing."""
+        # Vectorized inverse normal CDF: norm.ppf(1-p) = sqrt(2) * erfinv(1 - 2*p)
+        return math.sqrt(2) * torch.erfinv(1 - 2 * self.firing_probabilities)
 
     @torch.no_grad()
     def sample(self, batch_size: int) -> torch.Tensor:
@@ -142,19 +148,18 @@ class ActivationGenerator(nn.Module):
         device = self.firing_probabilities.device
 
         if self.correlation_matrix is not None:
-            assert self.correlation_thresholds is not None
             firing_indices = _generate_correlated_features(
                 batch_size,
                 self.correlation_matrix,
                 self.correlation_thresholds,
                 device,
             )
-        elif self.low_rank_correlation is not None:
-            assert self.correlation_thresholds is not None
+        elif self.correlation_factor is not None:
+            assert self.correlation_diag_sqrt is not None
             firing_indices = _generate_low_rank_correlated_features(
                 batch_size,
-                self.low_rank_correlation[0],
-                self.low_rank_correlation[1],
+                self.correlation_factor,
+                self.correlation_diag_sqrt,
                 self.correlation_thresholds,
                 device,
             )

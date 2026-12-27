@@ -76,7 +76,13 @@ def _fix_correlation_matrix(
 ) -> torch.Tensor:
     """Fix a correlation matrix to be positive semi-definite."""
     eigenvals, eigenvecs = torch.linalg.eigh(matrix)
-    eigenvals = torch.clamp(eigenvals, min=min_eigenval)
+    # Rebuilding the matrix below has a rounding error of about
+    # n * eps * largest eigenvalue. A floor under that is lost, and the result
+    # is not positive definite (in float32 this starts at about 200 features).
+    rounding_error = (
+        matrix.shape[0] * torch.finfo(matrix.dtype).eps * eigenvals.max().item()
+    )
+    eigenvals = torch.clamp(eigenvals, min=max(min_eigenval, rounding_error))
     fixed_matrix = eigenvecs @ torch.diag(eigenvals) @ eigenvecs.T
 
     diag_vals = torch.diag(fixed_matrix)

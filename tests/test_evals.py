@@ -989,6 +989,55 @@ def test_multiple_evals_loads_the_model_class_available_in_transformer_lens(
     }
 
 
+@patch("sae_lens.evals.run_evals")
+@patch("sae_lens.evals.ActivationsStore", MagicMock())
+@patch("sae_lens.evals.load_model")
+@patch("sae_lens.evals.SAE")
+@patch("sae_lens.evals.get_saes_from_regex")
+def test_multiple_evals_reloads_model_when_model_from_pretrained_kwargs_differ(
+    mock_get_saes_from_regex: MagicMock,
+    mock_sae: MagicMock,
+    mock_load_model: MagicMock,
+    mock_run_evals: MagicMock,
+    tmp_path: Path,
+):
+    kwargs_per_sae = [
+        None,
+        {},
+        {"center_writing_weights": True},
+        {"center_writing_weights": True},
+        {"fold_ln": True},
+    ]
+    mock_get_saes_from_regex.return_value = [
+        (f"release{i}", "sae1", 0.8, 10) for i in range(len(kwargs_per_sae))
+    ]
+    saes = [MagicMock() for _ in kwargs_per_sae]
+    for sae, model_from_pretrained_kwargs in zip(saes, kwargs_per_sae):
+        sae.cfg.metadata.model_name = "gpt2"
+        sae.cfg.metadata.model_from_pretrained_kwargs = model_from_pretrained_kwargs
+    mock_sae.from_pretrained.side_effect = saes
+    models = [MagicMock() for _ in range(3)]
+    mock_load_model.side_effect = models
+    mock_run_evals.return_value = ({}, {})
+
+    multiple_evals(
+        sae_regex_pattern="release.*",
+        sae_block_pattern="sae1",
+        n_eval_reconstruction_batches=1,
+        n_eval_sparsity_variance_batches=1,
+        datasets=["dataset1"],
+        output_dir=str(tmp_path),
+    )
+
+    loaded_kwargs = [
+        call.kwargs["model_from_pretrained_kwargs"]
+        for call in mock_load_model.call_args_list
+    ]
+    assert loaded_kwargs == [{}, {"center_writing_weights": True}, {"fold_ln": True}]
+    evaluated_models = [call.kwargs["model"] for call in mock_run_evals.call_args_list]
+    assert evaluated_models == [models[0], models[0], models[1], models[1], models[2]]
+
+
 def test_process_results(tmp_path: Path):
     eval_results = [
         {

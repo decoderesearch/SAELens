@@ -318,6 +318,20 @@ def test_multi_sae_runner_config_rejects_mismatched_hook_keys():
         )
 
 
+@pytest.mark.parametrize("seqpos_slice", [(None, None, -1), (5, 5), (8, None)])
+def test_multi_sae_runner_config_rejects_invalid_seqpos_slice(
+    seqpos_slice: tuple[int | None, ...],
+):
+    with pytest.raises(ValueError, match="step_size|empty range"):
+        MultiSAETrainingRunnerConfig(
+            saes={"a": StandardTrainingSAEConfig(d_in=64, d_sae=32)},
+            hook_names="blocks.0.hook_mlp_out",
+            context_size=8,
+            seqpos_slice=seqpos_slice,
+            logger=LoggingConfig(log_to_wandb=False),
+        )
+
+
 def test_multi_sae_runner_config_n_batches_in_buffer_deprecated_usage():
     with pytest.warns(
         DeprecationWarning,
