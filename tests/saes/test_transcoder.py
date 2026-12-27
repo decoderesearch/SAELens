@@ -902,3 +902,23 @@ class TestTopKTranscoder:
         assert loaded.cfg.rescale_acts_by_decoder_norm is True
         x = torch.randn(5, transcoder.cfg.d_in)
         assert_close(loaded(x), transcoder(x))
+
+
+@pytest.mark.parametrize(
+    "transcoder",
+    [
+        Transcoder(build_transcoder_cfg()),
+        SkipTranscoder(build_skip_transcoder_cfg()),
+        JumpReLUTranscoder(build_jumprelu_transcoder_cfg()),
+        JumpReLUSkipTranscoder(build_jumprelu_skip_transcoder_cfg()),
+        TopKTranscoder(build_topk_transcoder_cfg()),
+        TopKSkipTranscoder(build_topk_skip_transcoder_cfg()),
+    ],
+    ids=lambda transcoder: type(transcoder).__name__,
+)
+def test_transcoders_reject_activation_folding(transcoder: Transcoder):
+    eye = torch.eye(transcoder.cfg.d_in)
+    with pytest.raises(NotImplementedError):
+        transcoder.fold_activation_norm_scaling_factor(2.0)
+    with pytest.raises(NotImplementedError):
+        transcoder.fold_activation_whitening(eye[0], eye, eye)
