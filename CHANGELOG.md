@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## v6.60.7 (2026-12-27)
+
+### Fix
+
+* fix: support trainable and low-precision features in synthetic MCC (#884) ([`e675d91`](https://github.com/decoderesearch/SAELens/commit/e675d916eac894bf6f4610b6484c7a01789919da))
+
+* fix: fire hook_sae_output in transcoders (#887) ([`4d72284`](https://github.com/decoderesearch/SAELens/commit/4d72284f79b5bb2ef29d35670806a621d81c3f72))
+
 ## v6.60.6 (2026-12-27)
 
 ### Fix
