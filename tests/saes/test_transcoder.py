@@ -955,7 +955,6 @@ class TestTranscoderActivationFolding:
         extra_kwargs: dict[str, Any],
         d_out: int,
     ):
-        torch.manual_seed(0)
         cfg = build_cfg(
             d_in=8,
             d_out=d_out,
@@ -965,6 +964,8 @@ class TestTranscoderActivationFolding:
         )
         transcoder = sae_class(cfg)
         random_params(transcoder)
+        # random_params only draws non-negative values, so all latents would fire together
+        transcoder.W_enc.data -= 0.5
         if hasattr(transcoder, "threshold"):
             transcoder.threshold.data.uniform_(0.0, 0.5)
 
@@ -1010,7 +1011,6 @@ class TestTranscoderActivationFolding:
         extra_kwargs: dict[str, Any],
         d_out: int,
     ):
-        torch.manual_seed(1)
         cfg = build_cfg(
             d_in=8,
             d_out=d_out,
@@ -1020,6 +1020,8 @@ class TestTranscoderActivationFolding:
         )
         transcoder = sae_class(cfg)
         random_params(transcoder)
+        # random_params only draws non-negative values, so all latents would fire together
+        transcoder.W_enc.data -= 0.5
         if hasattr(transcoder, "threshold"):
             transcoder.threshold.data.uniform_(0.0, 0.5)
 
