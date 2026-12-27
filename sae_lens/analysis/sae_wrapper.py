@@ -139,6 +139,9 @@ def compute_exclusion_mask(
     else:
         token_ids = get_special_token_ids(tokenizer)
 
+    if tokens.ndim == 1:
+        tokens = tokens.unsqueeze(0)
+
     mask = torch.zeros(tokens.shape, dtype=torch.bool, device=tokens.device)
     for token_id in token_ids:
         mask = mask | (tokens == token_id)
