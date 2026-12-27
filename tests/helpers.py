@@ -171,6 +171,8 @@ class TrainingSAEConfigDict(TypedDict, total=False):
     jumprelu_init_threshold: float
     jumprelu_init_l0: float  # For JumpReLU BSFs
     jumprelu_bandwidth: float
+    jumprelu_kernel: Literal["gaussian", "rectangle"]  # For JumpReLU BSFs
+    jumprelu_bandwidth_scale_by_std: bool  # For JumpReLU BSFs
     k: int  # For TopK
     use_sparse_activations: bool  # For TopK
     l0_coefficient: float  # For JumpReLU
@@ -815,7 +817,9 @@ def build_jumprelu_bsf_runner_cfg(
         "block_size": 4,
         "jumprelu_ste_to_input": True,
         "jumprelu_init_l0": 4.0,
+        "jumprelu_kernel": "gaussian",
         "jumprelu_bandwidth": 1.0,
+        "jumprelu_bandwidth_scale_by_std": True,
         "l0_coefficient": 0.3,
         "l0_warm_up_steps": 0,
     }

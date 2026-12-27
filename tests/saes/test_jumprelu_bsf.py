@@ -12,6 +12,7 @@ from sae_lens.saes.jumprelu_bsf import (
     JumpReLUBSFConfig,
     JumpReLUTrainingBSF,
     JumpReLUTrainingBSFConfig,
+    _ste_kernel,
 )
 from sae_lens.saes.sae import SAE, TrainStepInput
 from sae_lens.training.sae_trainer import SAETrainer
@@ -133,6 +134,71 @@ def test_JumpReLUTrainingBSF_step_l0_loss_raises_the_threshold_of_blocks_near_it
     # and, with jumprelu_ste_to_input, shrinks the block's pre-activations
     assert x.grad is not None
     assert_close(x.grad, torch.tensor([[0.63, 0.84, 0.0, 0.0]]) * kernel / 1.05)
+
+
+def test_JumpReLUTrainingBSF_rectangle_kernel_gives_threshold_gradient_inside_window():
+    sae = _identity_jumprelu_training_bsf(
+        d=4, threshold=1.0, jumprelu_bandwidth=0.2, jumprelu_kernel="rectangle"
+    )
+    # block 0 has norm 1.05, inside the window |norm - 1| < 0.1, and block 1 has
+    # norm 3, outside it
+    x = torch.tensor([[0.63, 0.84, 3.0, 0.0]], requires_grad=True)
+    feature_acts, hidden_pre = sae.encode_with_hidden_pre(x)
+
+    losses = sae.calculate_aux_loss(
+        _train_step_input(x), feature_acts, hidden_pre, sae(x)
+    )
+    losses["l0_loss"].backward()
+
+    assert sae.threshold.grad is not None
+    assert_close(sae.threshold.grad, torch.tensor([-1 / 0.2, 0.0]))
+    assert x.grad is not None
+    assert_close(x.grad, torch.tensor([[0.63, 0.84, 0.0, 0.0]]) / (0.2 * 1.05))
+
+
+@pytest.mark.parametrize(
+    ("scale_by_std", "expected_bandwidth"), [(True, 0.2 * 5.0), (False, 0.2)]
+)
+def test_JumpReLUTrainingBSF_bandwidth_scales_by_running_std_only_when_enabled(
+    scale_by_std: bool, expected_bandwidth: float
+):
+    sae = _identity_jumprelu_training_bsf(
+        d=4,
+        threshold=1.0,
+        jumprelu_bandwidth=0.2,
+        jumprelu_bandwidth_scale_by_std=scale_by_std,
+    )
+    with torch.no_grad():
+        sae.block_norm_std.fill_(5.0)
+    x = torch.tensor([[0.63, 0.84, 3.0, 0.0]])
+    feature_acts, hidden_pre = sae.encode_with_hidden_pre(x)
+
+    losses = sae.calculate_aux_loss(
+        _train_step_input(x), feature_acts, hidden_pre, sae(x)
+    )
+    losses["l0_loss"].backward()
+
+    assert sae.threshold.grad is not None
+    assert sae.threshold.grad[0].item() == pytest.approx(
+        -_gaussian_kernel(0.05, expected_bandwidth)
+    )
+
+
+@pytest.mark.parametrize(("kernel", "area"), [("gaussian", 0.5), ("rectangle", 1.0)])
+def test_JumpReLUTrainingBSF_ste_kernel_areas(kernel: str, area: float):
+    x = torch.linspace(-5, 5, 200_001, dtype=torch.float64)
+    values = _ste_kernel(x, torch.tensor(0.7, dtype=torch.float64), kernel)
+    assert torch.trapezoid(values, x).item() == pytest.approx(area, rel=1e-3)
+
+
+def test_JumpReLUTrainingBSFConfig_rejects_unknown_kernel():
+    with pytest.raises(ValueError, match="jumprelu_kernel"):
+        JumpReLUTrainingBSFConfig(
+            d_in=4,
+            d_sae=8,
+            block_size=2,
+            jumprelu_kernel="triangle",  # type: ignore[arg-type]
+        )
 
 
 def test_JumpReLUTrainingBSF_mse_loss_lowers_the_threshold_of_a_useful_inactive_block():

@@ -6,13 +6,14 @@ JumpReLU SAE, and penalizes the number of active blocks.
 
 import math
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import torch
 from torch import nn
 from typing_extensions import override
 
 from sae_lens.saes.bsf import BSF, BSFConfig, TrainingBSF, TrainingBSFConfig
+from sae_lens.saes.jumprelu_sae import rectangle
 from sae_lens.saes.sae import (
     TrainCoefficientConfig,
     TrainStepInput,
@@ -118,8 +119,23 @@ class JumpReLUTrainingBSFConfig(TrainingBSFConfig):
             is set to the block norm that gives this L0, measured on the samples whose
             input norm is at most twice the batch median. Set it near the L0 that
             l0_coefficient gives.
-        jumprelu_bandwidth (float): Bandwidth of the straight-through estimator, as a
-            multiple of the running standard deviation of the block norms.
+        jumprelu_kernel ("gaussian" | "rectangle"): Kernel of the straight-through
+            estimator, which replaces the derivative of the step function in the
+            backward pass. With bandwidth b, "gaussian" is
+            exp(-2 * (x / b) ** 2) / (b * sqrt(2 * pi)), a Gaussian of standard
+            deviation b / 2 with total area 1/2, as in the public
+            block-sparse-featurizer code. "rectangle" is 1 / b on |x| < b / 2, with
+            total area 1, as in JumpReLUTrainingSAE.
+        jumprelu_bandwidth (float): Bandwidth of the straight-through estimator. With
+            jumprelu_bandwidth_scale_by_std (the default) this is a multiple of the
+            running standard deviation of the block norms, so its scale differs from
+            the jumprelu_bandwidth of JumpReLUTrainingSAE. Otherwise it is an absolute
+            width in units of block norm, as in JumpReLUTrainingSAE.
+        jumprelu_bandwidth_scale_by_std (bool): Whether to multiply jumprelu_bandwidth
+            by the running standard deviation (not the variance) of the block norms
+            over all blocks and samples: an exponential moving average with decay
+            0.99, starting from the first training batch. Block norms grow as training
+            scales up the encoder, and a fixed bandwidth then becomes too narrow.
         l0_coefficient (float): Coefficient for the sparsity loss, which penalizes the
             number of active blocks.
         l0_warm_up_steps (int): Number of warm-up steps for the sparsity loss.
@@ -139,7 +155,9 @@ class JumpReLUTrainingBSFConfig(TrainingBSFConfig):
 
     decoder_init_norm: float | None = 1.0
     jumprelu_init_l0: float = 32.0
+    jumprelu_kernel: Literal["gaussian", "rectangle"] = "gaussian"
     jumprelu_bandwidth: float = 1.0
+    jumprelu_bandwidth_scale_by_std: bool = True
     l0_coefficient: float = 1.0
     l0_warm_up_steps: int = 0
     jumprelu_ste_to_input: bool = True
@@ -149,6 +167,11 @@ class JumpReLUTrainingBSFConfig(TrainingBSFConfig):
     def __post_init__(self):
         super().__post_init__()
         _validate_block_size(self.d_sae, self.block_size)
+        if self.jumprelu_kernel not in ("gaussian", "rectangle"):
+            raise ValueError(
+                f"jumprelu_kernel must be 'gaussian' or 'rectangle', got "
+                f"{self.jumprelu_kernel!r}"
+            )
 
     @override
     @classmethod
@@ -168,9 +191,10 @@ class JumpReLUTrainingBSF(TrainingBSF[JumpReLUTrainingBSFConfig]):
     The thresholds start from the first training batch (see jumprelu_init_l0). A
     constant initial threshold fails when a few samples have much larger norms than
     the rest, as the outlier tokens of many LLMs do: their blocks then set the
-    threshold, and most other samples activate no block at all. The estimator uses a
-    Gaussian kernel whose bandwidth follows the running standard deviation of the
-    block norms, which grows as training scales up the encoder.
+    threshold, and most other samples activate no block at all. By default the
+    estimator uses a Gaussian kernel whose bandwidth follows the running standard
+    deviation of the block norms, which grows as training scales up the encoder (see
+    jumprelu_kernel and jumprelu_bandwidth_scale_by_std).
     """
 
     b_enc: nn.Parameter
@@ -275,10 +299,16 @@ class JumpReLUTrainingBSF(TrainingBSF[JumpReLUTrainingBSFConfig]):
 
     def _block_step(self, block_norms: torch.Tensor) -> torch.Tensor:
         """1 for blocks whose norm exceeds the threshold, with the STE gradient."""
-        return GaussianStep.apply(
+        bandwidth = torch.tensor(
+            self.cfg.jumprelu_bandwidth, dtype=torch.float32, device=block_norms.device
+        )
+        if self.cfg.jumprelu_bandwidth_scale_by_std:
+            bandwidth = bandwidth * self.block_norm_std
+        return BlockStep.apply(
             block_norms,
             self.threshold.to(block_norms.dtype),
-            (self.cfg.jumprelu_bandwidth * self.block_norm_std).to(block_norms.dtype),
+            bandwidth.to(block_norms.dtype),
+            self.cfg.jumprelu_kernel,
             self.cfg.jumprelu_ste_to_input,
         )
 
@@ -315,12 +345,18 @@ class JumpReLUTrainingBSF(TrainingBSF[JumpReLUTrainingBSFConfig]):
         _fold_W_dec_norm_jumprelu_bsf(self)
 
 
-class GaussianStep(torch.autograd.Function):
+def _ste_kernel(x: torch.Tensor, bandwidth: torch.Tensor, kernel: str) -> torch.Tensor:
+    """The straight-through estimator kernel, see JumpReLUTrainingBSFConfig."""
+    if kernel == "rectangle":
+        return rectangle(x / bandwidth) / bandwidth
+    return torch.exp(-2 * (x / bandwidth) ** 2) / (bandwidth * math.sqrt(2 * math.pi))
+
+
+class BlockStep(torch.autograd.Function):
     """
-    Step function 1[x > threshold] with a Gaussian-kernel straight-through estimator,
-    as in the public block-sparse-featurizer code. The backward pass uses the kernel
-    exp(-2 * ((x - threshold) / bandwidth) ** 2) / (bandwidth * sqrt(2 * pi)) in place
-    of the step function's derivative.
+    Step function 1[x > threshold] with a straight-through estimator: the backward
+    pass uses a kernel of width bandwidth ("gaussian" or "rectangle") in place of the
+    step function's derivative.
     """
 
     @staticmethod
@@ -328,6 +364,7 @@ class GaussianStep(torch.autograd.Function):
         x: torch.Tensor,
         threshold: torch.Tensor,
         bandwidth: torch.Tensor,  # noqa: ARG004
+        kernel: str,  # noqa: ARG004
         ste_to_input: bool,  # noqa: ARG004
     ) -> torch.Tensor:
         return (x > threshold).to(x)
@@ -335,26 +372,24 @@ class GaussianStep(torch.autograd.Function):
     @staticmethod
     def setup_context(
         ctx: Any,
-        inputs: tuple[torch.Tensor, torch.Tensor, torch.Tensor, bool],
+        inputs: tuple[torch.Tensor, torch.Tensor, torch.Tensor, str, bool],
         output: torch.Tensor,
     ) -> None:
-        x, threshold, bandwidth, ste_to_input = inputs
+        x, threshold, bandwidth, kernel, ste_to_input = inputs
         del output
         ctx.save_for_backward(x, threshold, bandwidth)
+        ctx.kernel = kernel
         ctx.ste_to_input = ste_to_input
 
     @staticmethod
     def backward(  # type: ignore[override]
         ctx: Any, grad_output: torch.Tensor
-    ) -> tuple[torch.Tensor | None, torch.Tensor, None, None]:
+    ) -> tuple[torch.Tensor | None, torch.Tensor, None, None, None]:
         x, threshold, bandwidth = ctx.saved_tensors
-        kernel = torch.exp(-2 * ((x - threshold) / bandwidth) ** 2) / (
-            bandwidth * math.sqrt(2 * math.pi)
-        )
-        ste = kernel * grad_output
+        ste = _ste_kernel(x - threshold, bandwidth, ctx.kernel) * grad_output
         # the step depends on x only through (x - threshold), see Step
         x_grad = ste if ctx.ste_to_input else None
-        return x_grad, torch.sum(-ste, dim=0), None, None
+        return x_grad, torch.sum(-ste, dim=0), None, None, None
 
 
 def _fold_W_dec_norm_jumprelu_bsf(bsf: JumpReLUBSF | JumpReLUTrainingBSF) -> None:
