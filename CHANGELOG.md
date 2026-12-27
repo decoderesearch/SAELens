@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## v6.60.2 (2026-12-27)
+
+### Fix
+
+* fix: load signed sparsify TopK SAEs as AbsTopK (#872) ([`71ca97a`](https://github.com/decoderesearch/SAELens/commit/71ca97a69f2a3ab8b56e61fe3419b11d7d99d6c1))
+
+* fix: keep repaired correlation matrices positive definite in float32 (#869) ([`fab4522`](https://github.com/decoderesearch/SAELens/commit/fab45229386f3565d6d79e028b1253819eac58db))
+
 ## v6.60.1 (2026-12-27)
 
 ### Fix
