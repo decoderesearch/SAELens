@@ -312,6 +312,24 @@ def test_pretokenize_runner_raises_error_when_num_proc_is_greater_than_1_and_str
         PretokenizeRunner(cfg).run()
 
 
+def test_pretokenize_runner_raises_error_when_save_path_is_set_and_streaming_is_true(
+    tmp_path: Path,
+):
+    data_path = tmp_path / "data.jsonl"
+    data_path.write_text(json.dumps({"text": "hello world " * 20}))
+    cfg = PretokenizeRunnerConfig(
+        tokenizer_name="gpt2",
+        context_size=10,
+        num_proc=1,
+        dataset_path="json",
+        data_files=[str(data_path)],
+        streaming=True,
+        save_path=str(tmp_path / "tokenized"),
+    )
+    with pytest.raises(ValueError, match="save_path"):
+        PretokenizeRunner(cfg).run()
+
+
 def test_pretokenize_dataset_with_chat_formatting(
     ts_tokenizer: PreTrainedTokenizerBase,
 ):
