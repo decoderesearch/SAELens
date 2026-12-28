@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v6.61.0 (2026-12-28)
+
+### Feature
+
+* feat: block-sparse featurizers (BSFs) (#844) ([`1bcd275`](https://github.com/decoderesearch/SAELens/commit/1bcd2757b1e11bcfa580a4433f7b8fcae8579288))
+
 ## v6.60.9 (2026-12-27)
 
 ### Performance
