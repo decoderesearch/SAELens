@@ -129,9 +129,7 @@ class JumpReLUTrainingBSFConfig(TrainingBSFConfig):
             the jumprelu_bandwidth of JumpReLUTrainingSAE. Otherwise it is an absolute
             width in units of block norm, as in JumpReLUTrainingSAE.
         jumprelu_bandwidth_scale_by_std (bool): Whether to multiply jumprelu_bandwidth
-            by the running standard deviation of the block norms over all blocks and
-            samples: an exponential moving average with decay 0.99, starting from the
-            first training batch.
+            by the running standard deviation of the block norms.
         l0_coefficient (float): Coefficient for the sparsity loss, which penalizes the
             number of active blocks.
         l0_warm_up_steps (int): Number of warm-up steps for the sparsity loss.
