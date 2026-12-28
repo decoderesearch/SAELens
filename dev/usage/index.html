@@ -1416,7 +1416,9 @@ unchanged, while feature activations are rescaled onto a comparable footing. Pas
 <p>Folding is not supported for every architecture, so the flag defaults to <code>False</code>.
 Requesting a fold on an SAE that does not support it raises <code>NotImplementedError</code>. This
 includes TopK SAEs without <code>rescale_acts_by_decoder_norm</code> and matching pursuit SAEs,
-where rescaling activations could change which features are selected.</p>
+where rescaling activations could change which features are selected.
+Block-sparse featurizers (BSFs) fold each decoder block to unit Frobenius norm, which
+keeps the relative norms of the latents inside a block, and so which blocks fire.</p>
 <h2 id="running-saes-directly">Running SAEs Directly</h2>
 <p>The SAE class provides three main methods for inference: <code>encode()</code>, <code>decode()</code>, and <code>forward()</code>.</p>
 <h3 id="encode">Encode</h3>
