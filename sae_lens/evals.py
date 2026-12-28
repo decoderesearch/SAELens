@@ -19,7 +19,6 @@ import pandas as pd
 import torch
 from tqdm.auto import tqdm
 
-from sae_lens import logger
 from sae_lens.analysis.compat import default_model_class_name
 from sae_lens.load_model import load_model
 from sae_lens.loading.pretrained_saes_directory import get_pretrained_saes_directory
@@ -883,27 +882,6 @@ def nested_dict() -> defaultdict[Any, Any]:
     return defaultdict(nested_dict)
 
 
-class MultipleEvalsError(RuntimeError):
-    """
-    Raised by `multiple_evals` after trying every SAE, if any of them failed.
-
-    `results` holds the evals which succeeded, and `failures` holds a
-    (release, sae_id, error) tuple for each SAE which failed.
-    """
-
-    def __init__(
-        self,
-        results: list[dict[str, Any]],
-        failures: list[tuple[str, str, str]],
-    ):
-        self.results = results
-        self.failures = failures
-        failed = ", ".join(
-            f"{release}/{sae_id} ({error})" for release, sae_id, error in failures
-        )
-        super().__init__(f"Failed to evaluate {len(failures)} SAE(s): {failed}")
-
-
 def multiple_evals(
     sae_regex_pattern: str,
     sae_block_pattern: str,
@@ -922,10 +900,6 @@ def multiple_evals(
 
     `compute_metrics` names the `EvalConfig.compute_*` metrics to compute. All of
     them are computed if it's empty or None.
-
-    Each result is written to its own JSON file in `output_dir` as soon as it's
-    computed. If an SAE raises an exception, the remaining SAEs are still
-    evaluated, and then `MultipleEvalsError` is raised with the successful results.
     """
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -950,84 +924,74 @@ def multiple_evals(
 
     current_model = None
     current_model_key = None
-    activation_store = None
-    failures: list[tuple[str, str, str]] = []
     for sae_release_name, sae_id, _, _ in tqdm(filtered_saes):
-        try:
-            sae = SAE.from_pretrained(
-                release=sae_release_name,  # see other options in sae_lens/pretrained_saes.yaml
-                sae_id=sae_id,  # won't always be a hook point
+        sae = SAE.from_pretrained(
+            release=sae_release_name,  # see other options in sae_lens/pretrained_saes.yaml
+            sae_id=sae_id,  # won't always be a hook point
+            device=device,
+        )
+
+        # move SAE to device if not there already
+        sae.to(device)
+
+        # SAEs of the same model can need different weight processing
+        model_name = sae.cfg.metadata.model_name
+        model_kwargs = sae.cfg.metadata.model_from_pretrained_kwargs or {}
+        if current_model_key != (model_name, model_kwargs):
+            # free the old model first: the last store holds it too
+            current_model = activation_store = None
+            current_model_key = (model_name, model_kwargs)
+            current_model = load_model(
+                default_model_class_name(),
+                model_name,
                 device=device,
+                model_from_pretrained_kwargs=model_kwargs,
             )
+        assert current_model is not None
 
-            # move SAE to device if not there already
-            sae.to(device)
-
-            # SAEs of the same model can need different weight processing
-            model_name = sae.cfg.metadata.model_name
-            model_kwargs = sae.cfg.metadata.model_from_pretrained_kwargs or {}
-            if current_model_key != (model_name, model_kwargs):
-                # free the old model first: the store of the last SAE holds it too
-                current_model = activation_store = None
-                current_model_key = None
-                current_model = load_model(
-                    default_model_class_name(),
-                    model_name,
-                    device=device,
-                    model_from_pretrained_kwargs=model_kwargs,
+        for ctx_len in ctx_lens:
+            for dataset in datasets:
+                activation_store = ActivationsStore.from_sae(
+                    current_model,
+                    sae,
+                    context_size=ctx_len,
+                    dataset=dataset,
+                    dataset_trust_remote_code=dataset_trust_remote_code,
                 )
-                # only set once loading succeeds, so a failed load is tried again
-                current_model_key = (model_name, model_kwargs)
-            assert current_model is not None
+                activation_store.shuffle_input_dataset(seed=42)
 
-            for ctx_len in ctx_lens:
-                for dataset in datasets:
-                    activation_store = ActivationsStore.from_sae(
-                        current_model,
-                        sae,
-                        context_size=ctx_len,
-                        dataset=dataset,
-                        dataset_trust_remote_code=dataset_trust_remote_code,
-                    )
-                    activation_store.shuffle_input_dataset(seed=42)
+                eval_metrics = nested_dict()
+                eval_metrics["unique_id"] = f"{sae_release_name}-{sae_id}"
+                eval_metrics["sae_set"] = f"{sae_release_name}"
+                eval_metrics["sae_id"] = f"{sae_id}"
+                eval_metrics["eval_cfg"]["context_size"] = ctx_len
+                eval_metrics["eval_cfg"]["dataset"] = dataset
+                eval_metrics["eval_cfg"]["library_version"] = (
+                    eval_config.library_version
+                )
+                eval_metrics["eval_cfg"]["git_hash"] = eval_config.git_hash
 
-                    eval_metrics = nested_dict()
-                    eval_metrics["unique_id"] = f"{sae_release_name}-{sae_id}"
-                    eval_metrics["sae_set"] = f"{sae_release_name}"
-                    eval_metrics["sae_id"] = f"{sae_id}"
-                    eval_metrics["eval_cfg"]["context_size"] = ctx_len
-                    eval_metrics["eval_cfg"]["dataset"] = dataset
-                    eval_metrics["eval_cfg"]["library_version"] = (
-                        eval_config.library_version
-                    )
-                    eval_metrics["eval_cfg"]["git_hash"] = eval_config.git_hash
+                scalar_metrics, feature_metrics = run_evals(
+                    sae=sae,
+                    activation_store=activation_store,
+                    activation_scaler=ActivationScaler(),
+                    model=current_model,
+                    eval_config=eval_config,
+                    verbose=verbose,
+                )
+                eval_metrics["metrics"] = scalar_metrics
+                eval_metrics["feature_metrics"] = feature_metrics
 
-                    scalar_metrics, feature_metrics = run_evals(
-                        sae=sae,
-                        activation_store=activation_store,
-                        activation_scaler=ActivationScaler(),
-                        model=current_model,
-                        eval_config=eval_config,
-                        verbose=verbose,
-                    )
-                    eval_metrics["metrics"] = scalar_metrics
-                    eval_metrics["feature_metrics"] = feature_metrics
+                # Add SAE config
+                eval_metrics["sae_cfg"] = sae.cfg.to_dict()
 
-                    # Add SAE config
-                    eval_metrics["sae_cfg"] = sae.cfg.to_dict()
+                # Add eval config
+                eval_metrics["eval_cfg"].update(eval_config.__dict__)
 
-                    # Add eval config
-                    eval_metrics["eval_cfg"].update(eval_config.__dict__)
+                # save now, so a later failure doesn't lose this result
+                _write_result_json(eval_metrics, output_path)
+                eval_results.append(eval_metrics)
 
-                    _write_result_json(eval_metrics, output_path)
-                    eval_results.append(eval_metrics)
-        except Exception as e:
-            logger.exception(f"Failed to evaluate {sae_release_name}/{sae_id}")
-            # keep only the message: the traceback would keep tensors alive
-            failures.append((sae_release_name, sae_id, f"{type(e).__name__}: {e}"))
-
-    if failures:
-        raise MultipleEvalsError(eval_results, failures)
     return eval_results
 
 
@@ -1074,9 +1038,8 @@ def _write_result_json(result: dict[str, Any], output_path: Path) -> None:
     json_filename = f"{result['unique_id']}_{result['eval_cfg']['context_size']}_{result['eval_cfg']['dataset']}.json".replace(
         "/", "_"
     )
-    # serialize first, so that an error doesn't leave a truncated file
-    contents = json.dumps(replace_non_finite_with_none(result), indent=2)
-    (output_path / json_filename).write_text(contents)
+    with open(output_path / json_filename, "w") as f:
+        json.dump(replace_non_finite_with_none(result), f, indent=2)
 
 
 def process_results(
@@ -1211,26 +1174,13 @@ def process_args(args: list[str]) -> argparse.Namespace:
 
 def run_evals_cli(args: list[str]) -> None:
     opts = process_args(args)
-    failures: list[tuple[str, str, str]] = []
-    try:
-        eval_results = run_evaluations(opts)
-    except MultipleEvalsError as e:
-        eval_results, failures = e.results, e.failures
+    eval_results = run_evaluations(opts)
+    output_files = process_results(eval_results, opts.output_dir)
 
-    # don't write empty combined files if every SAE failed
-    if eval_results or not failures:
-        output_files = process_results(eval_results, opts.output_dir)
-
-        print("Evaluation complete. Output files:")
-        print(f"Individual JSONs: {len(output_files['individual_jsons'])}")  # type: ignore
-        print(f"Combined JSON: {output_files['combined_json']}")
-        print(f"CSV: {output_files['csv']}")
-
-    if failures:
-        print(f"Failed to evaluate {len(failures)} SAE(s):")
-        for release, sae_id, error in failures:
-            print(f"  {release}/{sae_id} ({error})")
-        sys.exit(1)
+    print("Evaluation complete. Output files:")
+    print(f"Individual JSONs: {len(output_files['individual_jsons'])}")  # type: ignore
+    print(f"Combined JSON: {output_files['combined_json']}")
+    print(f"CSV: {output_files['csv']}")
 
 
 if __name__ == "__main__":

@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import math
+import weakref
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import MagicMock, patch
 
@@ -18,7 +21,6 @@ from sae_lens.config import LanguageModelSAERunnerConfig
 from sae_lens.evals import (
     EvalConfig,
     ExplainedVarianceCalculator,
-    MultipleEvalsError,
     _kl,
     all_loadable_saes,
     get_downstream_reconstruction_metrics,
@@ -1053,52 +1055,6 @@ def test_multiple_evals_reloads_model_when_model_from_pretrained_kwargs_differ(
 @patch("sae_lens.evals.load_model", MagicMock())
 @patch("sae_lens.evals.SAE")
 @patch("sae_lens.evals.get_saes_from_regex")
-def test_multiple_evals_evaluates_the_other_saes_then_raises_when_one_fails(
-    mock_get_saes_from_regex: MagicMock,
-    mock_sae: MagicMock,
-    mock_run_evals: MagicMock,
-    tmp_path: Path,
-    caplog: pytest.LogCaptureFixture,
-):
-    mock_get_saes_from_regex.return_value = [
-        (f"release{i}", "sae1", 0.8, 10) for i in range(3)
-    ]
-    mock_sae.from_pretrained.side_effect = [
-        _mock_sae(),
-        OSError("download failed"),
-        _mock_sae(),
-    ]
-    mock_run_evals.return_value = ({"sparsity": {"l0": 2.0}}, {})
-
-    with pytest.raises(MultipleEvalsError) as exc_info:
-        multiple_evals(
-            sae_regex_pattern="release.*",
-            sae_block_pattern="sae1",
-            n_eval_reconstruction_batches=1,
-            n_eval_sparsity_variance_batches=1,
-            datasets=["dataset1"],
-            output_dir=str(tmp_path),
-        )
-
-    assert [result["unique_id"] for result in exc_info.value.results] == [
-        "release0-sae1",
-        "release2-sae1",
-    ]
-    assert exc_info.value.failures == [("release1", "sae1", "OSError: download failed")]
-    assert "release1/sae1" in str(exc_info.value)
-    assert sorted(path.name for path in tmp_path.iterdir()) == [
-        "release0-sae1_128_dataset1.json",
-        "release2-sae1_128_dataset1.json",
-    ]
-    [record] = [record for record in caplog.records if record.exc_info]
-    assert "release1/sae1" in record.getMessage()
-
-
-@patch("sae_lens.evals.run_evals")
-@patch("sae_lens.evals.ActivationsStore", MagicMock())
-@patch("sae_lens.evals.load_model", MagicMock())
-@patch("sae_lens.evals.SAE")
-@patch("sae_lens.evals.get_saes_from_regex")
 def test_multiple_evals_writes_each_result_as_soon_as_it_is_computed(
     mock_get_saes_from_regex: MagicMock,
     mock_sae: MagicMock,
@@ -1131,109 +1087,47 @@ def test_multiple_evals_writes_each_result_as_soon_as_it_is_computed(
     assert result["metrics"] == {"sparsity": {"l0": None}}
 
 
-@patch("sae_lens.evals.run_evals")
-@patch("sae_lens.evals.ActivationsStore", MagicMock())
-@patch("sae_lens.evals.load_model")
 @patch("sae_lens.evals.SAE")
 @patch("sae_lens.evals.get_saes_from_regex")
-def test_multiple_evals_loads_the_model_again_after_a_failed_load(
+def test_multiple_evals_frees_the_old_model_before_loading_the_next(
     mock_get_saes_from_regex: MagicMock,
     mock_sae: MagicMock,
-    mock_load_model: MagicMock,
-    mock_run_evals: MagicMock,
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ):
     mock_get_saes_from_regex.return_value = [
         (f"release{i}", "sae1", 0.8, 10) for i in range(2)
     ]
-    mock_sae.from_pretrained.side_effect = [_mock_sae(), _mock_sae()]
-    model = MagicMock()
-    mock_load_model.side_effect = [OSError("download failed"), model]
-    mock_run_evals.return_value = ({}, {})
-
-    with pytest.raises(MultipleEvalsError) as exc_info:
-        multiple_evals(
-            sae_regex_pattern="release.*",
-            sae_block_pattern="sae1",
-            n_eval_reconstruction_batches=1,
-            n_eval_sparsity_variance_batches=1,
-            output_dir=str(tmp_path),
-        )
-
-    assert [release for release, _, _ in exc_info.value.failures] == ["release0"]
-    assert mock_run_evals.call_args.kwargs["model"] is model
-
-
-@patch("sae_lens.evals.run_evals")
-@patch("sae_lens.evals.ActivationsStore", MagicMock())
-@patch("sae_lens.evals.load_model")
-@patch("sae_lens.evals.SAE")
-@patch("sae_lens.evals.get_saes_from_regex")
-def test_multiple_evals_goes_back_to_the_first_model_after_another_failed_to_load(
-    mock_get_saes_from_regex: MagicMock,
-    mock_sae: MagicMock,
-    mock_load_model: MagicMock,
-    mock_run_evals: MagicMock,
-    tmp_path: Path,
-):
-    mock_get_saes_from_regex.return_value = [
-        (f"release{i}", "sae1", 0.8, 10) for i in range(3)
-    ]
-    saes = [_mock_sae(), _mock_sae(), _mock_sae()]
-    saes[1].cfg.metadata.model_name = "too-big"
+    saes = [_mock_sae(), _mock_sae()]
+    saes[1].cfg.metadata.model_name = "gpt2-medium"
     mock_sae.from_pretrained.side_effect = saes
-    models = [MagicMock(), MagicMock()]
-    mock_load_model.side_effect = [models[0], RuntimeError("out of memory"), models[1]]
-    mock_run_evals.return_value = ({}, {})
+    models: list[weakref.ref[torch.nn.Module]] = []
+    old_models_alive: list[bool] = []
 
-    with pytest.raises(MultipleEvalsError) as exc_info:
-        multiple_evals(
-            sae_regex_pattern="release.*",
-            sae_block_pattern="sae1",
-            n_eval_reconstruction_batches=1,
-            n_eval_sparsity_variance_batches=1,
-            output_dir=str(tmp_path),
-        )
+    def fake_load_model(*_args: Any, **_kwargs: Any) -> torch.nn.Module:
+        gc.collect()
+        old_models_alive.extend(ref() is not None for ref in models)
+        model = torch.nn.Linear(1, 1)
+        models.append(weakref.ref(model))
+        return model
 
-    assert [release for release, _, _ in exc_info.value.failures] == ["release1"]
-    evaluated_models = [call.kwargs["model"] for call in mock_run_evals.call_args_list]
-    assert evaluated_models == models
+    # plain functions, since a MagicMock would keep its arguments alive
+    def fake_store(model: torch.nn.Module, *_args: Any, **_kwargs: Any) -> Any:
+        return SimpleNamespace(model=model, shuffle_input_dataset=lambda seed: seed)
 
+    monkeypatch.setattr("sae_lens.evals.load_model", fake_load_model)
+    monkeypatch.setattr("sae_lens.evals.ActivationsStore.from_sae", fake_store)
+    monkeypatch.setattr("sae_lens.evals.run_evals", lambda **_: ({}, {}))
 
-@pytest.mark.parametrize("n_failures", [1, 2])
-@patch("sae_lens.evals.run_evals")
-@patch("sae_lens.evals.ActivationsStore", MagicMock())
-@patch("sae_lens.evals.load_model", MagicMock())
-@patch("sae_lens.evals.SAE")
-@patch("sae_lens.evals.get_saes_from_regex")
-def test_run_evals_cli_saves_successful_results_and_exits_nonzero_on_failure(
-    mock_get_saes_from_regex: MagicMock,
-    mock_sae: MagicMock,
-    mock_run_evals: MagicMock,
-    n_failures: int,
-    tmp_path: Path,
-    capfd: pytest.CaptureFixture[str],
-):
-    mock_get_saes_from_regex.return_value = [
-        (f"release{i}", "sae1", 0.8, 10) for i in range(2)
-    ]
-    mock_sae.from_pretrained.side_effect = [_mock_sae(), _mock_sae()]
-    mock_run_evals.side_effect = [
-        *[ValueError("odd config")] * n_failures,
-        *[({}, {})] * (2 - n_failures),
-    ]
+    multiple_evals(
+        sae_regex_pattern="release.*",
+        sae_block_pattern="sae1",
+        n_eval_reconstruction_batches=1,
+        n_eval_sparsity_variance_batches=1,
+        output_dir=str(tmp_path),
+    )
 
-    with pytest.raises(SystemExit) as exc_info:
-        run_evals_cli(["release.*", "sae1", "--output_dir", str(tmp_path)])
-
-    assert exc_info.value.code == 1
-    assert "release0/sae1 (ValueError: odd config)" in capfd.readouterr().out
-    if n_failures == 1:
-        with open(tmp_path / "all_eval_results.json") as f:
-            assert [r["unique_id"] for r in json.load(f)] == ["release1-sae1"]
-        assert (tmp_path / "all_eval_results.csv").exists()
-    else:
-        assert list(tmp_path.iterdir()) == []
+    assert old_models_alive == [False]
 
 
 def test_process_results(tmp_path: Path):
