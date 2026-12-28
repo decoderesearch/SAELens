@@ -114,13 +114,10 @@ class JumpReLUTrainingBSFConfig(TrainingBSFConfig):
     Configuration class for training a JumpReLUTrainingBSF.
 
     Args:
-        jumprelu_init_threshold (float): Initial threshold of every block, used when
-            jumprelu_init_l0 is None.
-        jumprelu_init_l0 (float | None): On the first training batch, every block's
+        jumprelu_init_l0 (float): On the first training batch, every block's
             threshold is set to the block norm that gives this many active blocks per
             sample on average, measured on the samples whose input norm is at most
-            twice the batch median. Use None to disable this and start the thresholds
-            at jumprelu_init_threshold.
+            twice the batch median.
         jumprelu_kernel ("gaussian" | "rectangle"): Kernel of the straight-through
             estimator, which replaces the derivative of the step function in the
             backward pass. With bandwidth b, "gaussian" is the normal density with
@@ -153,8 +150,7 @@ class JumpReLUTrainingBSFConfig(TrainingBSFConfig):
     """
 
     decoder_init_norm: float | None = 1.0
-    jumprelu_init_threshold: float = 0.01
-    jumprelu_init_l0: float | None = 32.0
+    jumprelu_init_l0: float = 32.0
     jumprelu_kernel: Literal["gaussian", "rectangle"] = "gaussian"
     jumprelu_bandwidth: float = 1.0
     jumprelu_bandwidth_scale_by_std: bool = True
@@ -188,10 +184,10 @@ class JumpReLUTrainingBSF(TrainingBSF[JumpReLUTrainingBSFConfig]):
     JumpReLUTrainingSAE, the threshold is parameterized directly and projected to be
     non-negative.
 
-    The thresholds are set from the first training batch (see jumprelu_init_l0), or
-    start at jumprelu_init_threshold if jumprelu_init_l0 is None. By default the estimator uses a
-    Gaussian kernel whose bandwidth follows the running standard deviation of the
-    block norms (see jumprelu_kernel and jumprelu_bandwidth_scale_by_std).
+    The thresholds are set from the first training batch (see jumprelu_init_l0). By
+    default the estimator uses a Gaussian kernel whose bandwidth follows the running
+    standard deviation of the block norms (see jumprelu_kernel and
+    jumprelu_bandwidth_scale_by_std).
     """
 
     b_enc: nn.Parameter
@@ -202,14 +198,11 @@ class JumpReLUTrainingBSF(TrainingBSF[JumpReLUTrainingBSFConfig]):
         super().__init__(cfg, use_error_term)
         # Kept in float32 whatever the BSF dtype, see JumpReLUTrainingSAE
         self.threshold = nn.Parameter(
-            torch.full(
-                (cfg.d_sae // cfg.block_size,),
-                cfg.jumprelu_init_threshold,
-                dtype=torch.float32,
-                device=self.device,
+            torch.zeros(
+                cfg.d_sae // cfg.block_size, dtype=torch.float32, device=self.device
             )
         )
-        # 0 until the first training batch sets it
+        # 0 until the first training batch sets the thresholds
         self.register_buffer(
             "block_norm_std",
             torch.tensor(0.0, dtype=torch.float32, device=self.device),
@@ -252,7 +245,7 @@ class JumpReLUTrainingBSF(TrainingBSF[JumpReLUTrainingBSFConfig]):
     def training_forward_pass(self, step_input: TrainStepInput) -> TrainStepOutput:
         with torch.no_grad():
             if self.block_norm_std == 0:
-                self._init_from_first_batch(step_input.sae_in)
+                self._init_threshold(step_input.sae_in)
             # Keep the threshold non-negative, see JumpReLUTrainingSAE
             self.threshold.data.clamp_(min=0.0)
         output = super().training_forward_pass(step_input)
@@ -262,15 +255,11 @@ class JumpReLUTrainingBSF(TrainingBSF[JumpReLUTrainingBSFConfig]):
         return output
 
     @torch.no_grad()
-    def _init_from_first_batch(self, sae_in: torch.Tensor) -> None:
-        """Start the running std of the block norms and, if jumprelu_init_l0 is set,
-        set every threshold so that jumprelu_init_l0 blocks are active per sample on
-        average, over the samples whose norm is at most twice the batch median."""
+    def _init_threshold(self, sae_in: torch.Tensor) -> None:
+        """Set every threshold so that jumprelu_init_l0 blocks are active per sample
+        on average, over the samples whose norm is at most twice the batch median."""
         _, hidden_pre = self.encode_with_hidden_pre(sae_in)
         block_norms = self._block_norms(hidden_pre).float()
-        self.block_norm_std.fill_(block_norms.std())
-        if self.cfg.jumprelu_init_l0 is None:
-            return
         sample_norms = sae_in.float().norm(dim=-1)
         typical = block_norms[sample_norms <= 2 * sample_norms.median()].flatten()
         n_active = round(
@@ -278,6 +267,7 @@ class JumpReLUTrainingBSF(TrainingBSF[JumpReLUTrainingBSFConfig]):
         )
         k = min(max(typical.numel() - n_active, 1), typical.numel())
         self.threshold.data.fill_(typical.kthvalue(k).values.item())
+        self.block_norm_std.fill_(block_norms.std())
 
     def _block_norms(self, hidden_pre: torch.Tensor) -> torch.Tensor:
         return hidden_pre.unflatten(-1, (-1, self.cfg.block_size)).norm(dim=-1)
