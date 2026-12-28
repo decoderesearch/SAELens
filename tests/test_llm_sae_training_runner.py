@@ -121,6 +121,8 @@ def test_LanguageModelSAETrainingRunner_runs_and_saves_all_architectures(
 
     if architecture in {"batchtopk", "matryoshka_batchtopk"}:
         assert output_sae.cfg.architecture() == "jumprelu"
+    elif architecture == "batchtopk_bsf":
+        assert output_sae.cfg.architecture() == "jumprelu_bsf"
     else:
         assert output_sae.cfg.architecture() == architecture
     assert output_sae.cfg.d_in == sae.cfg.d_in
