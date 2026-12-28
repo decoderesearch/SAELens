@@ -119,10 +119,18 @@ class NeuronpediaFeature:
         self.autointerp_explanation_score = autointerp_explanation_score
 
     def has_activating_text(self) -> bool:
-        """Check if the feature has activating text."""
+        """Check if the feature has activating text, meaning any nonzero activation.
+
+        Signed latents, such as those of AbsTopK SAEs and BSFs, can activate with
+        negative values.
+        """
         if self.activations is None:
             return False
-        return any(max(activation.act_values) > 0 for activation in self.activations)
+        return any(
+            value != 0
+            for activation in self.activations
+            for value in activation.act_values
+        )
 
 
 def make_neuronpedia_list_with_features(
