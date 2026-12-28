@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v6.61.4 (2026-12-28)
+
+### Fix
+
+* fix: keep user hooks when detaching transcoders and reject shared output hooks (#894) ([`7781ab0`](https://github.com/decoderesearch/SAELens/commit/7781ab0ac3ecc7b99528acd6ac3820440c87b0f2))
+
 ## v6.61.3 (2026-12-28)
 
 ### Fix
