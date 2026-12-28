@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from typing import Literal
 
 import pytest
 import torch
@@ -12,6 +13,7 @@ from sae_lens.saes.jumprelu_sae import (
     JumpReLU,
     JumpReLUSAE,
     JumpReLUTrainingSAE,
+    Step,
     calculate_pre_act_loss,
 )
 from sae_lens.saes.sae import SAE, TrainingSAE, TrainStepInput
@@ -867,3 +869,84 @@ def test_JumpReLUTrainingSAE_ste_to_input_routes_the_step_l0_loss_to_the_encoder
     # Step returns no input gradient at all when the flag is off, so the L0 loss
     # never reaches the encoder and autograd leaves .grad unset
     assert encoder_grad(ste_to_input=False) is None
+
+
+@pytest.mark.parametrize("leading_shape", [(), (2, 3)])
+@pytest.mark.parametrize("fn", [JumpReLU, Step])
+def test_JumpReLU_and_Step_backward_match_2d_for_1d_and_3d_inputs(
+    leading_shape: tuple[int, ...],
+    fn: type[JumpReLU] | type[Step],
+) -> None:
+    d_sae = 4
+    bandwidth = 1.0
+    x_nd = torch.linspace(0.6, 1.4, steps=(torch.Size(leading_shape).numel() * d_sae))
+    x_nd = x_nd.reshape(*leading_shape, d_sae)
+    x_2d = x_nd.reshape(-1, d_sae)
+
+    threshold_nd = torch.full((d_sae,), 1.0, requires_grad=True)
+    x_nd_req = x_nd.clone().requires_grad_(True)
+    out_nd = fn.apply(x_nd_req, threshold_nd, bandwidth, True)
+    assert isinstance(out_nd, torch.Tensor)
+    out_nd.sum().backward()
+
+    threshold_2d = torch.full((d_sae,), 1.0, requires_grad=True)
+    x_2d_req = x_2d.clone().requires_grad_(True)
+    out_2d = fn.apply(x_2d_req, threshold_2d, bandwidth, True)
+    assert isinstance(out_2d, torch.Tensor)
+    out_2d.sum().backward()
+
+    assert threshold_nd.grad is not None and threshold_2d.grad is not None
+    assert x_nd_req.grad is not None and x_2d_req.grad is not None
+    assert threshold_nd.grad.shape == (d_sae,)
+    assert threshold_nd.grad.abs().sum() > 0
+    assert_close(threshold_nd.grad, threshold_2d.grad, atol=1e-6)
+    assert_close(x_nd_req.grad.reshape(-1, d_sae), x_2d_req.grad, atol=1e-6)
+
+
+@pytest.mark.parametrize("leading_shape", [(), (2, 3)])
+@pytest.mark.parametrize("sparsity_mode", ["step", "quadratic", "tanh"])
+def test_JumpReLUTrainingSAE_training_forward_pass_backward_handles_1d_and_3d_inputs(
+    leading_shape: tuple[int, ...],
+    sparsity_mode: Literal["step", "quadratic", "tanh"],
+) -> None:
+    cfg = build_jumprelu_sae_training_cfg(
+        d_in=4,
+        d_sae=8,
+        jumprelu_bandwidth=2.0,
+        jumprelu_init_threshold=0.1,
+        jumprelu_sparsity_loss_mode=sparsity_mode,
+        target_l0=2.0 if sparsity_mode == "quadratic" else None,
+        l0_coefficient=1.0,
+    )
+    sae = JumpReLUTrainingSAE(cfg)
+    x_nd = torch.randn(*leading_shape, cfg.d_in)
+    x_2d = x_nd.reshape(-1, cfg.d_in)
+
+    out_nd = sae.training_forward_pass(
+        TrainStepInput(
+            sae_in=x_nd,
+            coefficients={"l0": 1.0},
+            dead_neuron_mask=None,
+            n_training_steps=0,
+            is_logging_step=False,
+        )
+    )
+    out_nd.loss.backward()
+    assert sae.threshold.grad is not None
+    grad_nd = sae.threshold.grad.clone()
+
+    sae.zero_grad()
+    out_2d = sae.training_forward_pass(
+        TrainStepInput(
+            sae_in=x_2d,
+            coefficients={"l0": 1.0},
+            dead_neuron_mask=None,
+            n_training_steps=0,
+            is_logging_step=False,
+        )
+    )
+    out_2d.loss.backward()
+    assert sae.threshold.grad is not None
+
+    assert grad_nd.shape == (cfg.d_sae,)
+    assert_close(grad_nd, sae.threshold.grad, atol=1e-5)

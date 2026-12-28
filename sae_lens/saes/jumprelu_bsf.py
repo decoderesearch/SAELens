@@ -381,7 +381,7 @@ class BlockStep(torch.autograd.Function):
         ste = _ste_kernel(x - threshold, bandwidth, ctx.kernel) * grad_output
         # the step depends on x only through (x - threshold), see Step
         x_grad = ste if ctx.ste_to_input else None
-        return x_grad, torch.sum(-ste, dim=0), None, None, None
+        return x_grad, (-ste).sum_to_size(threshold.shape), None, None, None
 
 
 def _fold_W_dec_norm_jumprelu_bsf(bsf: JumpReLUBSF | JumpReLUTrainingBSF) -> None:
