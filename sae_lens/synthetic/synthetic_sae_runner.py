@@ -62,7 +62,8 @@ class SyntheticSAERunnerConfig(Generic[T_TRAINING_SAE_CONFIG]):
         n_checkpoints: Number of checkpoints during training.
         checkpoint_path: Path for checkpoints.
         output_path: Path for final output.
-        eval_frequency: Evaluate MCC every N steps (0 = no eval).
+        eval_frequency: Evaluate MCC every N steps (0 = no eval). Results are logged to
+            wandb, so this needs `log_to_wandb=True`.
         eval_samples: Number of samples for evaluation.
         logger: Logging config.
     """
@@ -197,6 +198,7 @@ class SyntheticSAERunnerConfig(Generic[T_TRAINING_SAE_CONFIG]):
             feature_sampling_window=self.feature_sampling_window,
             logger=self.logger,
             n_batches_for_norm_estimate=self.n_batches_for_norm_estimate,
+            eval_frequency=self.eval_frequency or None,
         )
 
 

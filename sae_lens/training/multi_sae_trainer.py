@@ -249,10 +249,7 @@ class MultiSAETrainer:
 
     @torch.no_grad()
     def _run_and_log_evals(self) -> None:
-        if (self.n_training_steps + 1) % (
-            self.cfg.logger.wandb_log_frequency
-            * self.cfg.logger.eval_every_n_wandb_logs
-        ) != 0:
+        if (self.n_training_steps + 1) % self.cfg.n_steps_between_evals != 0:
             return
         for sae in self.saes.values():
             sae.eval()
