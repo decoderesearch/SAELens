@@ -7,6 +7,7 @@ import pytest
 from sae_lens.analysis.neuronpedia_integration import (
     NEURONPEDIA_DOMAIN,
     NanAndInfReplacer,
+    NeuronpediaActivation,
     NeuronpediaFeature,
     get_neuronpedia_feature,
     get_neuronpedia_quick_list,
@@ -15,6 +16,38 @@ from sae_lens.analysis.neuronpedia_integration import (
 )
 from sae_lens.saes.sae import SAE
 from sae_lens.saes.standard_sae import StandardSAE, StandardSAEConfig
+
+
+@pytest.mark.parametrize(
+    ("act_values", "expected"),
+    [
+        ([[0.0, 1.5, 0.0]], True),
+        # signed latents, as in AbsTopK SAEs and BSFs, can activate negatively
+        ([[0.0, -2.0, 0.0]], True),
+        ([[0.0, 0.0], [0.0, 0.0]], False),
+    ],
+)
+def test_NeuronpediaFeature_has_activating_text_counts_any_nonzero_activation(
+    act_values: list[list[float]], expected: bool
+):
+    feature = NeuronpediaFeature(
+        modelId="gpt2-small",
+        layer=0,
+        dataset="res-jb",
+        feature=0,
+        activations=[
+            NeuronpediaActivation(id=str(i), tokens=["a"] * len(v), act_values=v)
+            for i, v in enumerate(act_values)
+        ],
+    )
+    assert feature.has_activating_text() is expected
+
+
+def test_NeuronpediaFeature_has_no_activating_text_without_activations():
+    feature = NeuronpediaFeature(
+        modelId="gpt2-small", layer=0, dataset="res-jb", feature=0
+    )
+    assert not feature.has_activating_text()
 
 
 def test_get_neuronpedia_feature():
