@@ -229,6 +229,28 @@ def test_JumpReLUTrainingBSF_mse_loss_lowers_the_threshold_of_a_useful_inactive_
     assert_close(sae.threshold.grad, torch.tensor([expected_grad, 0.0]))
 
 
+@pytest.mark.parametrize("leading_shape", [(), (2, 3)])
+@pytest.mark.parametrize("kernel", ["gaussian", "rectangle"])
+def test_JumpReLUTrainingBSF_threshold_gradient_matches_2d_for_1d_and_3d_inputs(
+    leading_shape: tuple[int, ...], kernel: str
+):
+    def threshold_grad(x: torch.Tensor) -> torch.Tensor:
+        sae = _identity_jumprelu_training_bsf(
+            d=4, threshold=1.0, jumprelu_bandwidth=1.0, jumprelu_kernel=kernel
+        )
+        sae.training_forward_pass(_train_step_input(x)).loss.backward()
+        assert sae.threshold.grad is not None
+        return sae.threshold.grad
+
+    n_samples = torch.Size(leading_shape).numel()
+    x = torch.linspace(0.5, 0.9, steps=n_samples * 4).reshape(*leading_shape, 4)
+    grad = threshold_grad(x)
+
+    assert grad.shape == (2,)
+    assert (grad != 0).all()
+    assert_close(grad, threshold_grad(x.reshape(-1, 4)), atol=1e-6)
+
+
 def test_JumpReLUTrainingBSF_sets_thresholds_from_the_first_batch_without_outliers():
     sae = JumpReLUTrainingBSF(
         build_jumprelu_bsf_training_cfg(
