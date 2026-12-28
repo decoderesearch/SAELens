@@ -23,6 +23,7 @@ from sae_lens.analysis.compat import default_model_class_name
 from sae_lens.load_model import load_model
 from sae_lens.loading.pretrained_saes_directory import get_pretrained_saes_directory
 from sae_lens.saes.sae import SAE
+from sae_lens.saes.temporal_sae import TemporalSAE
 from sae_lens.saes.transcoder import Transcoder
 from sae_lens.training.activation_scaler import ActivationScaler
 from sae_lens.training.activations_store import ActivationsStore
@@ -324,15 +325,21 @@ def run_evals(
 
 
 def get_featurewise_weight_based_metrics(sae: SAE[Any]) -> dict[str, Any]:
-    encoder_norms = sae.W_enc.norm(dim=-2).cpu().tolist()
-    encoder_decoder_cosine_sim = (
-        torch.nn.functional.cosine_similarity(sae.W_dec, sae.W_enc.T).cpu().tolist()
-    )
-
-    metrics = {
-        "encoder_norm": encoder_norms,
-        "encoder_decoder_cosine_sim": encoder_decoder_cosine_sim,
-    }
+    """
+    Compute per-latent metrics from the SAE's weights. Metrics which describe
+    weights that the SAE does not have are left out of the result.
+    """
+    metrics: dict[str, Any] = {}
+    W_enc: torch.Tensor | None = getattr(sae, "W_enc", None)
+    if isinstance(sae, TemporalSAE) and sae.cfg.tied_weights:
+        # with tied weights TemporalSAE encodes with W_dec.T, and has no W_enc
+        W_enc = sae.W_dec.T
+    # Some SAEs, such as BeFOND, have no encoder weights at all
+    if W_enc is not None:
+        metrics["encoder_norm"] = W_enc.norm(dim=-2).cpu().tolist()
+        metrics["encoder_decoder_cosine_sim"] = (
+            torch.nn.functional.cosine_similarity(sae.W_dec, W_enc.T).cpu().tolist()
+        )
     if hasattr(sae, "b_enc") and sae.b_enc is not None:
         metrics["encoder_bias"] = sae.b_enc.cpu().tolist()  # type: ignore
     return metrics

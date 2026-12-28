@@ -39,6 +39,7 @@ from sae_lens.registry import SAE_CLASS_REGISTRY
 from sae_lens.saes.batchtopk_sae import (
     BatchTopKTrainingSAE,
 )
+from sae_lens.saes.befond_sae import BeFONDSAE
 from sae_lens.saes.sae import SAE, SAEMetadata, TrainingSAE
 from sae_lens.saes.standard_sae import (
     StandardSAE,
@@ -56,9 +57,11 @@ from tests.helpers import (
     NEEL_NANDA_C4_10K_DATASET,
     TINYSTORIES_MODEL,
     build_batchtopk_runner_cfg,
+    build_befond_sae_cfg,
     build_runner_cfg,
     build_sae_cfg,
     build_sae_cfg_for_arch,
+    build_temporal_sae_cfg,
     build_topk_runner_cfg,
     load_model_cached,
     load_model_copy,
@@ -1578,6 +1581,45 @@ def test_get_featurewise_weight_based_metrics_zero_norm_decoder_row_gives_zero_c
     ]
 
     assert cosine_sims == pytest.approx([2**-0.5, 0.0, 0.5])
+
+
+@pytest.mark.parametrize(
+    ("tied_weights", "expected_norms", "expected_cosine_sims"),
+    [
+        (True, [5.0, 2.0], [1.0, 1.0]),
+        (False, [10.0, 5.0], [0.96, 0.8]),
+    ],
+)
+def test_get_featurewise_weight_based_metrics_temporal_sae_uses_the_encoder_weights(
+    tied_weights: bool,
+    expected_norms: list[float],
+    expected_cosine_sims: list[float],
+):
+    sae = TemporalSAE(
+        build_temporal_sae_cfg(
+            d_in=2,
+            d_sae=2,
+            dtype="float32",
+            n_attn_layers=0,
+            tied_weights=tied_weights,
+        )
+    )
+    with torch.no_grad():
+        sae.W_dec.copy_(torch.tensor([[3.0, 4.0], [0.0, 2.0]]))
+        if not tied_weights:
+            sae.W_enc.copy_(torch.tensor([[8.0, 3.0], [6.0, 4.0]]))
+
+    metrics = get_featurewise_weight_based_metrics(sae)
+
+    assert metrics["encoder_norm"] == pytest.approx(expected_norms)
+    assert metrics["encoder_decoder_cosine_sim"] == pytest.approx(expected_cosine_sims)
+
+
+def test_get_featurewise_weight_based_metrics_is_empty_for_sae_without_an_encoder():
+    sae = BeFONDSAE(build_befond_sae_cfg(d_in=4, d_sae=3))
+    random_params(sae)
+
+    assert get_featurewise_weight_based_metrics(sae) == {}
 
 
 @pytest.mark.parametrize("scaling_factor", [None, 3.0])
