@@ -1,5 +1,36 @@
 # CHANGELOG
 
+## v6.61.5 (2026-12-28)
+
+### Documentation
+
+* docs: disallow isinstance checks for specific SAE classes (#898)
+
+* docs: disallow isinstance checks in core library code
+
+Co-Authored-By: Claude Opus 5.6 &lt;noreply@anthropic.com&gt;
+Claude-Session: https://claude.ai/code/session_01XgiZ5bWRqbruK8wq3P1cJQ
+
+* docs: limit isinstance rule to specific SAE classes
+
+Co-Authored-By: Claude Opus 5.6 &lt;noreply@anthropic.com&gt;
+Claude-Session: https://claude.ai/code/session_01XgiZ5bWRqbruK8wq3P1cJQ
+
+* docs: allow isinstance checks for base classes such as Transcoder
+
+Co-Authored-By: Claude Opus 5.6 &lt;noreply@anthropic.com&gt;
+Claude-Session: https://claude.ai/code/session_01XgiZ5bWRqbruK8wq3P1cJQ
+
+---------
+
+Co-authored-by: Claude &lt;noreply@anthropic.com&gt; ([`7ae6469`](https://github.com/decoderesearch/SAELens/commit/7ae6469267b102afc7fcf1406b726a01cd551c19))
+
+### Fix
+
+* fix: keep finished eval results when an SAE fails (#897) ([`22296b3`](https://github.com/decoderesearch/SAELens/commit/22296b3d1e0595360d9bc3e79b2f872e42499946))
+
+* fix: skip encoder metrics for SAEs without W_enc (#896) ([`d2d4d43`](https://github.com/decoderesearch/SAELens/commit/d2d4d436a7528ade4c3dafe3f9ea7bacd580583c))
+
 ## v6.61.4 (2026-12-28)
 
 ### Fix
