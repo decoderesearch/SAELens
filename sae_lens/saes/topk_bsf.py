@@ -53,7 +53,7 @@ class TopKBSFConfig(BSFConfig):
             Inherited from SAEConfig.
     """
 
-    k: int = 100
+    k: int = 32
     rescale_acts_by_decoder_norm: bool = False
     block_size: int = 8
 
@@ -195,7 +195,7 @@ class TopKTrainingBSFConfig(TrainingBSFConfig):
             Inherited from SAEConfig.
     """
 
-    k: int = 100
+    k: int = 32
     aux_loss_coefficient: float = 1.0
     rescale_acts_by_decoder_norm: bool = True
     block_size: int = 8

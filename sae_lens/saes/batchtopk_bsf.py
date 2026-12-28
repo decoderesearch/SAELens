@@ -60,7 +60,7 @@ class BatchTopKTrainingBSFConfig(TopKTrainingBSFConfig):
             Inherited from SAEConfig.
     """
 
-    k: float = 100  # type: ignore[assignment]
+    k: float = 32  # type: ignore[assignment]
     topk_threshold_lr: float = 0.01
 
     @override
