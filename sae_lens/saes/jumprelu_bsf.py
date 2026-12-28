@@ -123,10 +123,7 @@ class JumpReLUTrainingBSFConfig(TrainingBSFConfig):
             estimator, which replaces the derivative of the step function in the
             backward pass. With bandwidth b, "gaussian" is the normal density with
             mean 0 and standard deviation b / 2, and "rectangle" is 1 / b on
-            |x| < b / 2, as in JumpReLUTrainingSAE. Both have total area 1. The
-            public block-sparse-featurizer code divides the same Gaussian by
-            b * sqrt(2 * pi) rather than (b / 2) * sqrt(2 * pi), which gives it
-            total area 1/2 and straight-through gradients half as large as here.
+            |x| < b / 2, as in JumpReLUTrainingSAE. Both have total area 1.
         jumprelu_bandwidth (float): Bandwidth of the straight-through estimator. With
             jumprelu_bandwidth_scale_by_std (the default) this is a multiple of the
             running standard deviation of the block norms, so its scale differs from
