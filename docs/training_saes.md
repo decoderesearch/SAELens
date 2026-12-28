@@ -342,7 +342,7 @@ from sae_lens import LanguageModelSAERunnerConfig, LanguageModelSAETrainingRunne
 cfg = LanguageModelSAERunnerConfig( # Full config would be defined here
     # ... other LanguageModelSAERunnerConfig parameters ...
     sae=BatchTopKTrainingBSFConfig(
-        block_size=4, # Number of latents per block
+        block_size=8, # Number of latents per block
         k=16, # Average number of active blocks per sample
         d_in=1024, # Must match your hook point
         d_sae=16 * 1024, # Total number of latents, a multiple of block_size

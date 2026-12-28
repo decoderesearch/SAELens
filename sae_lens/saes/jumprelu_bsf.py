@@ -35,7 +35,7 @@ class JumpReLUBSFConfig(BSFConfig):
             Inherited from SAEConfig.
     """
 
-    block_size: int = 4
+    block_size: int = 8
 
     @override
     def __post_init__(self):
@@ -161,7 +161,7 @@ class JumpReLUTrainingBSFConfig(TrainingBSFConfig):
     l0_coefficient: float = 1.0
     l0_warm_up_steps: int = 0
     jumprelu_ste_to_input: bool = True
-    block_size: int = 4
+    block_size: int = 8
 
     @override
     def __post_init__(self):

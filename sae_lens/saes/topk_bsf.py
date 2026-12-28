@@ -55,7 +55,7 @@ class TopKBSFConfig(BSFConfig):
 
     k: int = 100
     rescale_acts_by_decoder_norm: bool = False
-    block_size: int = 4
+    block_size: int = 8
 
     @override
     def __post_init__(self):
@@ -198,7 +198,7 @@ class TopKTrainingBSFConfig(TrainingBSFConfig):
     k: int = 100
     aux_loss_coefficient: float = 1.0
     rescale_acts_by_decoder_norm: bool = True
-    block_size: int = 4
+    block_size: int = 8
 
     @override
     def __post_init__(self):
