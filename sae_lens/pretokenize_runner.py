@@ -216,6 +216,11 @@ class PretokenizeRunner:
         """
         Load the dataset, tokenize it, and save it to disk and/or upload to Huggingface.
         """
+        if self.cfg.streaming and self.cfg.save_path is not None:
+            raise ValueError(
+                "save_path is not supported when streaming is True, since streaming "
+                "datasets cannot be saved to disk. Set streaming=False to use save_path."
+            )
         dataset = load_dataset(  # type: ignore
             self.cfg.dataset_path,
             name=self.cfg.dataset_name,
