@@ -9,14 +9,14 @@
   {
     "version": "v6.61.0",
     "title": "v6.61.0",
-    "aliases": []
+    "aliases": [
+      "latest"
+    ]
   },
   {
     "version": "v6.60.9",
     "title": "v6.60.9",
-    "aliases": [
-      "latest"
-    ]
+    "aliases": []
   },
   {
     "version": "v6.60.8",
