@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v6.61.3 (2026-12-28)
+
+### Fix
+
+* fix: raise a clear error when pretokenizing with streaming and save_path (#895) ([`ab5a40c`](https://github.com/decoderesearch/SAELens/commit/ab5a40cde631dca26eadb9ae77a50429e722aa0e))
+
 ## v6.61.2 (2026-12-28)
 
 ### Fix
