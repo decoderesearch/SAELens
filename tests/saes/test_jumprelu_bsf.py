@@ -267,6 +267,38 @@ def test_JumpReLUTrainingBSF_sets_thresholds_from_the_first_batch_without_outlie
     assert sae.block_norm_std.item() == pytest.approx(1.01 * block_norms_std.item())
 
 
+def test_JumpReLUTrainingBSF_keeps_init_threshold_when_init_l0_is_none():
+    sae = JumpReLUTrainingBSF(
+        build_jumprelu_bsf_training_cfg(
+            d_in=4,
+            d_sae=4,
+            block_size=2,
+            jumprelu_init_l0=None,
+            jumprelu_init_threshold=0.3,
+        )
+    )
+    with torch.no_grad():
+        sae.W_enc.data = torch.eye(4)
+        sae.W_dec.data = torch.eye(4)
+    assert_close(sae.threshold, torch.tensor([0.3, 0.3]))
+    # block norms (1.0, 0.3) and (0.5, 0.9)
+    x = torch.tensor([[0.6, 0.8, 0.0, 0.3], [0.0, 0.5, 0.0, 0.9]])
+
+    sae.training_forward_pass(_train_step_input(x))
+
+    # the first batch starts the running std but leaves the thresholds alone
+    assert_close(sae.threshold, torch.tensor([0.3, 0.3]))
+    block_norms_std = torch.tensor([1.0, 0.3, 0.5, 0.9]).std()
+    assert sae.block_norm_std.item() == pytest.approx(block_norms_std.item())
+
+
+def test_JumpReLUTrainingBSFConfig_disables_init_l0_by_default():
+    cfg = JumpReLUTrainingBSFConfig(d_in=16, d_sae=32, block_size=4)
+    assert cfg.jumprelu_init_l0 is None
+    sae = JumpReLUTrainingBSF(cfg)
+    assert_close(sae.threshold, torch.full((8,), cfg.jumprelu_init_threshold))
+
+
 def test_JumpReLUTrainingBSF_initializes_decoder_rows_to_unit_norm_by_default():
     sae = JumpReLUTrainingBSF(
         JumpReLUTrainingBSFConfig(d_in=16, d_sae=32, block_size=4)

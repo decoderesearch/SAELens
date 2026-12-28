@@ -816,6 +816,7 @@ def build_jumprelu_bsf_runner_cfg(
         "decoder_init_norm": 0.1,
         "block_size": 4,
         "jumprelu_ste_to_input": True,
+        "jumprelu_init_threshold": 0.01,
         "jumprelu_init_l0": 4.0,
         "jumprelu_kernel": "gaussian",
         "jumprelu_bandwidth": 1.0,
