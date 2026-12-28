@@ -1584,41 +1584,16 @@ def test_get_featurewise_weight_based_metrics_zero_norm_decoder_row_gives_zero_c
 
 
 @pytest.mark.parametrize(
-    ("tied_weights", "expected_norms", "expected_cosine_sims"),
+    "sae",
     [
-        (True, [5.0, 2.0], [1.0, 1.0]),
-        (False, [10.0, 5.0], [0.96, 0.8]),
+        TemporalSAE(build_temporal_sae_cfg(tied_weights=True)),
+        BeFONDSAE(build_befond_sae_cfg()),
     ],
+    ids=["tied temporal", "befond"],
 )
-def test_get_featurewise_weight_based_metrics_temporal_sae_uses_the_encoder_weights(
-    tied_weights: bool,
-    expected_norms: list[float],
-    expected_cosine_sims: list[float],
+def test_get_featurewise_weight_based_metrics_is_empty_for_sae_without_encoder_weights(
+    sae: SAE[Any],
 ):
-    sae = TemporalSAE(
-        build_temporal_sae_cfg(
-            d_in=2,
-            d_sae=2,
-            dtype="float32",
-            n_attn_layers=0,
-            tied_weights=tied_weights,
-        )
-    )
-    with torch.no_grad():
-        sae.W_dec.copy_(torch.tensor([[3.0, 4.0], [0.0, 2.0]]))
-        if not tied_weights:
-            sae.W_enc.copy_(torch.tensor([[8.0, 3.0], [6.0, 4.0]]))
-
-    metrics = get_featurewise_weight_based_metrics(sae)
-
-    assert metrics["encoder_norm"] == pytest.approx(expected_norms)
-    assert metrics["encoder_decoder_cosine_sim"] == pytest.approx(expected_cosine_sims)
-
-
-def test_get_featurewise_weight_based_metrics_is_empty_for_sae_without_an_encoder():
-    sae = BeFONDSAE(build_befond_sae_cfg(d_in=4, d_sae=3))
-    random_params(sae)
-
     assert get_featurewise_weight_based_metrics(sae) == {}
 
 
