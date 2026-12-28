@@ -773,7 +773,15 @@ class SAETrainerConfig:
         default_factory=lambda: LoggingConfig(log_to_wandb=False)
     )
     n_batches_for_norm_estimate: int = 1000
+    # Eval every N training steps (N > 0). If None, eval every `eval_every_n_wandb_logs` logs.
+    eval_frequency: int | None = None
 
     @property
     def total_training_steps(self) -> int:
         return self.total_training_samples // self.train_batch_size_samples
+
+    @property
+    def n_steps_between_evals(self) -> int:
+        if self.eval_frequency is not None:
+            return self.eval_frequency
+        return self.logger.wandb_log_frequency * self.logger.eval_every_n_wandb_logs

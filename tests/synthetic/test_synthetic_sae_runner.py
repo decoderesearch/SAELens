@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 import torch
@@ -204,6 +205,30 @@ def test_runner_create_evaluator_returns_callable():
     evaluator = runner._create_evaluator()
 
     assert callable(evaluator)
+
+
+@pytest.mark.parametrize(("eval_frequency", "expected_evals"), [(5, 4), (4, 5), (0, 0)])
+def test_runner_evaluates_every_eval_frequency_steps(
+    eval_frequency: int,
+    expected_evals: int,
+    captured_wandb_logs: list[dict[str, Any]],
+):
+    runner_cfg = SyntheticSAERunnerConfig(
+        synthetic_model=SyntheticModelConfig(
+            num_features=16, hidden_dim=8, orthogonalization=None
+        ),
+        sae=StandardTrainingSAEConfig(d_in=8, d_sae=16),
+        training_samples=400,  # 20 steps
+        batch_size=20,
+        output_path=None,
+        eval_frequency=eval_frequency,
+        eval_samples=50,
+        run_final_eval=False,
+        logger=LoggingConfig(log_to_wandb=True, wandb_log_frequency=10),
+    )
+    SyntheticSAERunner(runner_cfg).run()
+
+    assert sum("synthetic/mcc" in log for log in captured_wandb_logs) == expected_evals
 
 
 def test_runner_create_evaluator_returns_metrics():
