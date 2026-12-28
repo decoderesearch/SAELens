@@ -828,6 +828,77 @@ def test_add_transcoder_replacing_sae_detaches_it_from_input_hook(
     assert_close(bridge_model(PROMPT), bridge_original_logits, atol=1e-4)
 
 
+@pytest.mark.parametrize("removal", ["run_with_saes", "reset_saes", "saes_context"])
+def test_removing_transcoder_keeps_user_permanent_hooks_on_its_input_hook(
+    removal: str,
+) -> None:
+    model = boot_bridge_copy(MODEL)
+    original_logits = model(PROMPT)
+    steering = torch.randn(model.cfg.d_model)
+    model.add_perma_hook(
+        "blocks.0.mlp.hook_in",
+        lambda x, hook: x + steering,  # noqa: ARG005
+    )
+    steered_logits = model(PROMPT)
+    assert_not_close(steered_logits, original_logits)
+
+    transcoder = make_transcoder(model.cfg.d_model)
+    if removal == "run_with_saes":
+        model.run_with_saes(PROMPT, saes=[transcoder])
+    elif removal == "reset_saes":
+        model.add_sae(transcoder)
+        model.reset_saes()
+    else:
+        with model.saes(saes=[transcoder]):
+            model(PROMPT)
+
+    # Only the transcoder's own input capture hook is removed
+    assert_close(model(PROMPT), steered_logits)
+    model.reset_hooks(including_permanent=True)
+    assert_close(model(PROMPT), original_logits)
+
+
+@pytest.mark.parametrize("transcoder_first", [False, True])
+def test_sae_and_transcoder_sharing_output_hook_replace_each_other(
+    transcoder_first: bool,
+) -> None:
+    model = boot_bridge_copy(MODEL)
+    original_logits = model(PROMPT)
+    sae = make_sae(model.cfg.d_model, "blocks.0.hook_mlp_out")
+    transcoder = make_transcoder(model.cfg.d_model)
+    first, second = (transcoder, sae) if transcoder_first else (sae, transcoder)
+
+    model.add_sae(second)
+    logits_second_only = model(PROMPT)
+    model.reset_saes()
+
+    model.add_sae(first)
+    model.add_sae(second)
+    # The SAE added last replaces the one already at blocks.0.hook_mlp_out
+    assert list(model._acts_to_saes) == [second.cfg.metadata.hook_name]
+    assert_close(model(PROMPT), logits_second_only)
+
+    model.reset_saes()
+    assert len(model._acts_to_saes) == 0
+    assert_close(model(PROMPT), original_logits)
+
+
+def test_saes_context_restores_sae_replaced_at_transcoder_output_hook() -> None:
+    model = boot_bridge_copy(MODEL)
+    original_logits = model(PROMPT)
+    sae = make_sae(model.cfg.d_model, "blocks.0.hook_mlp_out")
+    model.add_sae(sae)
+    sae_logits = model(PROMPT)
+
+    with model.saes(saes=[make_transcoder(model.cfg.d_model)]):
+        assert list(model._acts_to_saes) == ["blocks.0.mlp.hook_in"]
+
+    assert list(model._acts_to_saes) == ["blocks.0.hook_mlp_out"]
+    assert_close(model(PROMPT), sae_logits)
+    model.reset_saes()
+    assert_close(model(PROMPT), original_logits)
+
+
 def _alias_and_resolved_names(
     bridge_model: SAETransformerBridge, alias_first: bool
 ) -> tuple[str, str]:

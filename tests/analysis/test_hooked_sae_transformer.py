@@ -1036,6 +1036,81 @@ def test_add_transcoder_replacing_sae_detaches_it_from_input_hook(
     assert_close(model(prompt), original_logits, atol=1e-4)
 
 
+@pytest.mark.parametrize("removal", ["run_with_saes", "reset_saes", "saes_context"])
+def test_removing_transcoder_keeps_user_permanent_hooks_on_its_input_hook(
+    model: HookedSAETransformer,
+    transcoder: Transcoder,
+    original_logits: torch.Tensor,
+    removal: str,
+):
+    steering = torch.randn(model.cfg.d_model)
+    model.add_perma_hook(
+        "blocks.0.mlp.hook_in",
+        lambda x, hook: x + steering,  # noqa: ARG005
+    )
+    try:
+        steered_logits = model(prompt)
+        assert_not_close(steered_logits, original_logits)
+
+        if removal == "run_with_saes":
+            model.run_with_saes(prompt, saes=[transcoder])
+        elif removal == "reset_saes":
+            model.add_sae(transcoder)
+            model.reset_saes()
+        else:
+            with model.saes(saes=[transcoder]):
+                model(prompt)
+
+        # Only the transcoder's own input capture hook is removed
+        assert_close(model(prompt), steered_logits)
+    finally:
+        model.reset_hooks(including_permanent=True)
+    assert_close(model(prompt), original_logits)
+
+
+@pytest.mark.parametrize("transcoder_first", [False, True])
+def test_sae_and_transcoder_sharing_output_hook_replace_each_other(
+    model: HookedSAETransformer,
+    transcoder: Transcoder,
+    original_logits: torch.Tensor,
+    transcoder_first: bool,
+):
+    sae = get_hooked_sae(model, "blocks.0.hook_mlp_out")
+    first, second = (transcoder, sae) if transcoder_first else (sae, transcoder)
+
+    model.add_sae(second)
+    logits_second_only = model(prompt)
+    model.reset_saes()
+
+    model.add_sae(first)
+    model.add_sae(second)
+    # The SAE added last replaces the one already at blocks.0.hook_mlp_out
+    assert list(model._acts_to_saes) == [second.cfg.metadata.hook_name]
+    assert_close(model(prompt), logits_second_only)
+
+    model.reset_saes()
+    assert len(model._acts_to_saes) == 0
+    assert_close(model(prompt), original_logits)
+
+
+def test_saes_context_restores_sae_replaced_at_transcoder_output_hook(
+    model: HookedSAETransformer,
+    transcoder: Transcoder,
+    original_logits: torch.Tensor,
+):
+    sae = get_hooked_sae(model, "blocks.0.hook_mlp_out")
+    model.add_sae(sae)
+    sae_logits = model(prompt)
+
+    with model.saes(saes=[transcoder]):
+        assert list(model._acts_to_saes) == ["blocks.0.mlp.hook_in"]
+
+    assert list(model._acts_to_saes) == ["blocks.0.hook_mlp_out"]
+    assert_close(model(prompt), sae_logits)
+    model.reset_saes()
+    assert_close(model(prompt), original_logits)
+
+
 def test_transcoder_run_with_cache(
     model: HookedSAETransformer,
     transcoder: Transcoder,
