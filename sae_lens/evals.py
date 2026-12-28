@@ -936,7 +936,8 @@ def multiple_evals(
         model_name = sae.cfg.metadata.model_name
         model_kwargs = sae.cfg.metadata.model_from_pretrained_kwargs or {}
         if current_model_key != (model_name, model_kwargs):
-            del current_model  # potentially saves GPU memory
+            # free the old model first: the last store holds it too
+            current_model = activation_store = None
             current_model_key = (model_name, model_kwargs)
             current_model = load_model(
                 default_model_class_name(),
@@ -985,6 +986,8 @@ def multiple_evals(
                 # Add eval config
                 eval_metrics["eval_cfg"].update(eval_config.__dict__)
 
+                # save now, so a later failure doesn't lose this result
+                _write_result_json(eval_metrics, output_path)
                 eval_results.append(eval_metrics)
 
     return eval_results
@@ -1029,6 +1032,14 @@ def replace_non_finite_with_none(obj: Any) -> Any:
     return obj
 
 
+def _write_result_json(result: dict[str, Any], output_path: Path) -> None:
+    json_filename = f"{result['unique_id']}_{result['eval_cfg']['context_size']}_{result['eval_cfg']['dataset']}.json".replace(
+        "/", "_"
+    )
+    with open(output_path / json_filename, "w") as f:
+        json.dump(replace_non_finite_with_none(result), f, indent=2)
+
+
 def process_results(
     eval_results: list[dict[str, Any]], output_dir: str
 ) -> dict[str, list[Path] | Path]:
@@ -1040,12 +1051,7 @@ def process_results(
 
     # Save individual JSON files
     for result in cleaned_results:
-        json_filename = f"{result['unique_id']}_{result['eval_cfg']['context_size']}_{result['eval_cfg']['dataset']}.json".replace(
-            "/", "_"
-        )
-        json_path = output_path / json_filename
-        with open(json_path, "w") as f:
-            json.dump(result, f, indent=2)
+        _write_result_json(result, output_path)
 
     # Save all results in a single JSON file
     with open(output_path / "all_eval_results.json", "w") as f:
