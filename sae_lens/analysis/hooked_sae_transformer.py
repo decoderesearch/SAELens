@@ -70,7 +70,8 @@ class HookedSAETransformer(HookedTransformer):
 
         WARNING: This SAE will be permanently attached until you remove it with
         reset_saes. This function will also overwrite any existing SAE attached
-        to the same hook point.
+        to the same hook point. If an SAE or transcoder attached at a different hook
+        already writes to this SAE's output hook, a ValueError is raised instead.
 
         Args:
             sae: The SAE or Transcoder to attach to the model.
@@ -87,11 +88,19 @@ class HookedSAETransformer(HookedTransformer):
         input_hook = sae.cfg.metadata.hook_name
         output_hook = sae.cfg.metadata.hook_name_out or input_hook
 
-        # A hook point replaced by a transcoder's output is not in hook_dict
-        if (
-            input_hook not in self._acts_to_saes
-            and input_hook not in self.hook_dict
-            and input_hook not in self._transcoder_output_hooks.values()
+        # Only one SAE can replace a hook point, so two SAEs can't share an output hook
+        for name in self._acts_to_saes:
+            if (
+                name != input_hook
+                and self._transcoder_output_hooks.get(name, name) == output_hook
+            ):
+                raise ValueError(
+                    f"The SAE attached at {name} already writes to {output_hook}. "
+                    f"Remove it with reset_saes({name!r}) first."
+                )
+
+        if (input_hook not in self._acts_to_saes) and (
+            input_hook not in self.hook_dict
         ):
             logger.warning(
                 f"No hook found for {input_hook}. Skipping. Check model.hook_dict for available hooks."
@@ -113,17 +122,6 @@ class HookedSAETransformer(HookedTransformer):
         # _acts_to_saes entry would leave it spliced into the model.
         if input_hook in self._acts_to_saes:
             self._reset_sae(input_hook)
-        # Only one SAE can sit at a hook point, so also detach an SAE or transcoder
-        # whose output is at this SAE's output hook (e.g. an SAE on hook_mlp_out and
-        # a transcoder writing to hook_mlp_out). Otherwise both stay listed as
-        # attached while only the new one runs.
-        for name in list(self._acts_to_saes):
-            if self._transcoder_output_hooks.get(name, name) == output_hook:
-                logger.warning(
-                    f"Replacing the SAE attached at {name}, whose output is at "
-                    f"{output_hook}, with the new SAE."
-                )
-                self._reset_sae(name)
 
         # Always use wrapper - it handles both SAEs and transcoders uniformly
         # If use_error_term not specified, respect SAE's existing setting
@@ -140,7 +138,12 @@ class HookedSAETransformer(HookedTransformer):
         if input_hook != output_hook:
             input_hook_point = get_deep_attr(self, input_hook)
             if isinstance(input_hook_point, HookPoint):
-                wrapper.attach_input_capture(input_hook_point)
+                input_hook_point.add_hook(
+                    lambda tensor, hook: (wrapper.capture_input(tensor), tensor)[1],  # noqa: ARG005
+                    dir="fwd",
+                    is_permanent=True,
+                )
+                wrapper.input_capture_handle = input_hook_point.fwd_hooks[-1]
             self._transcoder_output_hooks[input_hook] = output_hook
 
         # Store wrapper in _acts_to_saes and at output hook
@@ -162,17 +165,6 @@ class HookedSAETransformer(HookedTransformer):
                 remove the SAE from this hook point. Defaults to None.
         """
         if act_name not in self._acts_to_saes:
-            if prev_wrapper is not None:
-                # The SAE was already detached, e.g. replaced by an SAE sharing its
-                # output hook, so there is nothing to remove before restoring it.
-                # Rebuild hook_dict first, in case an SAE was just removed.
-                self.setup()
-                self.add_sae(
-                    prev_wrapper.sae,
-                    use_error_term=prev_wrapper.use_error_term,
-                    exclude_special_tokens=prev_wrapper.exclude_special_tokens,
-                )
-                return
             logger.warning(
                 f"No SAE is attached to {act_name}. There's nothing to reset."
             )
@@ -181,12 +173,16 @@ class HookedSAETransformer(HookedTransformer):
         # Determine output hook location (different from input for transcoders)
         output_hook = self._transcoder_output_hooks.pop(act_name, act_name)
 
-        # For transcoders, remove the input capture hook. Other permanent hooks on
-        # the input hook point (e.g. ones added with add_perma_hook) are kept.
+        # For transcoders, remove only our input capture hook, since the user may have
+        # their own permanent hooks on the input hook point
         if output_hook != act_name:
             input_hook_point = get_deep_attr(self, act_name)
             if isinstance(input_hook_point, HookPoint):
-                self._acts_to_saes[act_name].detach_input_capture(input_hook_point)
+                handle = self._acts_to_saes[act_name].input_capture_handle
+                handle.hook.remove()
+                input_hook_point.fwd_hooks = [
+                    h for h in input_hook_point.fwd_hooks if h is not handle
+                ]
 
         # Reset output hook location
         set_deep_attr(self, output_hook, HookPoint())
@@ -382,15 +378,6 @@ class HookedSAETransformer(HookedTransformer):
         try:
             for sae in saes:
                 act_name = sae.cfg.metadata.hook_name
-                # An SAE whose output is at this SAE's output hook is replaced too.
-                # Record it first, so it is put back after this SAE is removed.
-                output_hook = sae.cfg.metadata.hook_name_out or act_name
-                for name, wrapper in list(self._acts_to_saes.items()):
-                    if (
-                        name != act_name
-                        and self._transcoder_output_hooks.get(name, name) == output_hook
-                    ):
-                        saes_to_restore.append((name, wrapper))
                 prev_wrapper = self._acts_to_saes.get(act_name, None)
                 saes_to_restore.append((act_name, prev_wrapper))
                 self.add_sae(
@@ -401,8 +388,6 @@ class HookedSAETransformer(HookedTransformer):
             yield self
         finally:
             if reset_saes_end:
-                # Undo in reverse order: when two of these SAEs share a hook, the later
-                # one recorded the earlier one as the SAE to put back
-                for act_name, prev_wrapper in reversed(saes_to_restore):
+                for act_name, prev_wrapper in saes_to_restore:
                     self._reset_sae(act_name, prev_wrapper)
                 self.setup()

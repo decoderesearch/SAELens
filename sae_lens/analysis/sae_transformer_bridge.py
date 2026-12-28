@@ -121,10 +121,6 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
             )
         return resolved if isinstance(resolved, str) else hook_name
 
-    def _sae_output_hook(self, name: str) -> str:
-        """Return the resolved hook point that the SAE attached under name replaces."""
-        return self._transcoder_output_hooks.get(name, self._resolve_hook_name(name))
-
     def _attached_name(self, hook_name: str) -> str:
         """Return the name of the SAE attached at the same hook as hook_name.
 
@@ -181,7 +177,8 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
 
         WARNING: This SAE will be permanently attached until you remove it with
         reset_saes. This function will also overwrite any existing SAE attached
-        to the same hook point.
+        to the same hook point. If an SAE or transcoder attached at a different hook
+        already writes to this SAE's output hook, a ValueError is raised instead.
 
         Args:
             sae: The SAE or Transcoder to attach to the model.
@@ -222,23 +219,26 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
             logger.warning(f"No hook found for output {output_hook_alias}. Skipping.")
             return
 
+        # Only one SAE can replace a hook point, so two SAEs can't share an output hook
+        for name in self._acts_to_saes:
+            if (
+                name != self._attached_name(input_hook_alias)
+                and self._transcoder_output_hooks.get(
+                    name, self._resolve_hook_name(name)
+                )
+                == output_hook_actual
+            ):
+                raise ValueError(
+                    f"The SAE attached at {name} already writes to {output_hook_actual}. "
+                    f"Remove it with reset_saes({name!r}) first."
+                )
+
         # Fully detach whatever is attached under this hook name before replacing it.
         # A transcoder sits at its output hook, so overwriting only its
         # _acts_to_saes entry would leave it spliced into the model.
         attached_name = self._attached_name(input_hook_alias)
         if attached_name in self._acts_to_saes:
             self._reset_sae(attached_name)
-        # Only one SAE can sit at a hook point, so also detach an SAE or transcoder
-        # whose output is at this SAE's output hook (e.g. an SAE on hook_mlp_out and
-        # a transcoder writing to hook_mlp_out). Otherwise both stay listed as
-        # attached while only the new one runs.
-        for name in list(self._acts_to_saes):
-            if self._sae_output_hook(name) == output_hook_actual:
-                logger.warning(
-                    f"Replacing the SAE attached at {name}, whose output is at "
-                    f"{output_hook_alias}, with the new SAE."
-                )
-                self._reset_sae(name)
 
         bridge_disabled_hook_z_reshaping = False
         # Bridge hook aliases provide already-flattened (batch, pos, d_model) tensors,
@@ -264,7 +264,12 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         if input_hook_alias != output_hook_alias:
             input_hook_point = get_deep_attr(self, input_hook_actual)
             if isinstance(input_hook_point, HookPoint):
-                wrapper.attach_input_capture(input_hook_point)
+                input_hook_point.add_hook(
+                    lambda tensor, hook: (wrapper.capture_input(tensor), tensor)[1],  # noqa: ARG005
+                    dir="fwd",
+                    is_permanent=True,
+                )
+                wrapper.input_capture_handle = input_hook_point.fwd_hooks[-1]
             self._transcoder_output_hooks[input_hook_alias] = output_hook_actual
 
         # Store wrapper in _acts_to_saes and at output hook. The replaced HookPoint
@@ -298,11 +303,6 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
                 remove the SAE from this hook point. Defaults to None.
         """
         if act_name not in self._acts_to_saes:
-            if prev_wrapper is not None:
-                # The SAE was already detached, e.g. replaced by an SAE sharing its
-                # output hook, so there is nothing to remove before restoring it
-                self._restore_wrapper(prev_wrapper)
-                return
             logger.warning(
                 f"No SAE is attached to {act_name}. There's nothing to reset."
             )
@@ -316,12 +316,16 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         # Get wrapper before resetting to clean up its hooks
         wrapper = self._acts_to_saes[act_name]
 
-        # For transcoders, remove the input capture hook. Other permanent hooks on
-        # the input hook point (e.g. ones added with add_perma_hook) are kept.
+        # For transcoders, remove only our input capture hook, since the user may have
+        # their own permanent hooks on the input hook point
         if output_hook != actual_name:
             input_hook_point = get_deep_attr(self, actual_name)
             if isinstance(input_hook_point, HookPoint):
-                wrapper.detach_input_capture(input_hook_point)
+                handle = wrapper.input_capture_handle
+                handle.hook.remove()
+                input_hook_point.fwd_hooks = [
+                    h for h in input_hook_point.fwd_hooks if h is not handle
+                ]
 
         # Remove wrapper's internal hooks from registry, under both names
         output_alias = wrapper.sae.cfg.metadata.hook_name_out or act_name
@@ -357,15 +361,11 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         sae.setup()
 
         if prev_wrapper is not None:
-            self._restore_wrapper(prev_wrapper)
-
-    def _restore_wrapper(self, prev_wrapper: _SAEWrapper) -> None:
-        """Attach the SAE held by prev_wrapper again, with the same settings."""
-        self.add_sae(
-            prev_wrapper.sae,
-            use_error_term=prev_wrapper.use_error_term,
-            exclude_special_tokens=prev_wrapper.exclude_special_tokens,
-        )
+            self.add_sae(
+                prev_wrapper.sae,
+                use_error_term=prev_wrapper.use_error_term,
+                exclude_special_tokens=prev_wrapper.exclude_special_tokens,
+            )
 
     def reset_saes(
         self,
@@ -562,19 +562,7 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         try:
             for sae in saes:
                 act_name = sae.cfg.metadata.hook_name
-                attached_name = self._attached_name(act_name)
-                # An SAE whose output is at this SAE's output hook is replaced too.
-                # Record it first, so it is put back after this SAE is removed.
-                output_hook = self._resolve_hook_name(
-                    sae.cfg.metadata.hook_name_out or act_name
-                )
-                for name, wrapper in list(self._acts_to_saes.items()):
-                    if (
-                        name != attached_name
-                        and self._sae_output_hook(name) == output_hook
-                    ):
-                        saes_to_restore.append((name, wrapper))
-                prev_wrapper = self._acts_to_saes.get(attached_name)
+                prev_wrapper = self._acts_to_saes.get(self._attached_name(act_name))
                 saes_to_restore.append((act_name, prev_wrapper))
                 self.add_sae(
                     sae,
@@ -596,7 +584,10 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         The internal hooks of attached SAEs (like hook_sae_acts_post, hook_sae_input,
         etc.) are registered by :meth:`add_sae` with their full path names.
         """
-        replaced_hooks = {self._sae_output_hook(name) for name in self._acts_to_saes}
+        replaced_hooks = {
+            self._transcoder_output_hooks.get(name, self._resolve_hook_name(name))
+            for name in self._acts_to_saes
+        }
         return {
             name: hook
             for name, hook in self._hook_registry.items()

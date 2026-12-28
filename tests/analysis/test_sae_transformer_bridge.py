@@ -859,7 +859,7 @@ def test_removing_transcoder_keeps_user_permanent_hooks_on_its_input_hook(
 
 
 @pytest.mark.parametrize("transcoder_first", [False, True])
-def test_sae_and_transcoder_sharing_output_hook_replace_each_other(
+def test_add_sae_raises_when_another_sae_writes_to_the_same_output_hook(
     transcoder_first: bool,
 ) -> None:
     model = boot_bridge_copy(MODEL)
@@ -867,34 +867,17 @@ def test_sae_and_transcoder_sharing_output_hook_replace_each_other(
     sae = make_sae(model.cfg.d_model, "blocks.0.hook_mlp_out")
     transcoder = make_transcoder(model.cfg.d_model)
     first, second = (transcoder, sae) if transcoder_first else (sae, transcoder)
-
-    model.add_sae(second)
-    logits_second_only = model(PROMPT)
-    model.reset_saes()
-
     model.add_sae(first)
-    model.add_sae(second)
-    # The SAE added last replaces the one already at blocks.0.hook_mlp_out
-    assert list(model._acts_to_saes) == [second.cfg.metadata.hook_name]
-    assert_close(model(PROMPT), logits_second_only)
+    first_logits = model(PROMPT)
 
-    model.reset_saes()
-    assert len(model._acts_to_saes) == 0
-    assert_close(model(PROMPT), original_logits)
+    with pytest.raises(ValueError, match="already writes to"):
+        model.add_sae(second)
+    with pytest.raises(ValueError, match="already writes to"):
+        model.run_with_saes(PROMPT, saes=[second])
 
-
-def test_saes_context_restores_sae_replaced_at_transcoder_output_hook() -> None:
-    model = boot_bridge_copy(MODEL)
-    original_logits = model(PROMPT)
-    sae = make_sae(model.cfg.d_model, "blocks.0.hook_mlp_out")
-    model.add_sae(sae)
-    sae_logits = model(PROMPT)
-
-    with model.saes(saes=[make_transcoder(model.cfg.d_model)]):
-        assert list(model._acts_to_saes) == ["blocks.0.mlp.hook_in"]
-
-    assert list(model._acts_to_saes) == ["blocks.0.hook_mlp_out"]
-    assert_close(model(PROMPT), sae_logits)
+    # The SAE that was already attached is left in place
+    assert model.acts_to_saes == {first.cfg.metadata.hook_name: first}
+    assert_close(model(PROMPT), first_logits)
     model.reset_saes()
     assert_close(model(PROMPT), original_logits)
 

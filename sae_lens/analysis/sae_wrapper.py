@@ -53,35 +53,11 @@ class _SAEWrapper(nn.Module):  # pyright: ignore[reportUnusedClass]
         self.exclude_special_tokens = exclude_special_tokens
         self._captured_input: torch.Tensor | None = None
         self._token_mask: torch.Tensor | None = None
-        # Handle of the permanent hook that captures a transcoder's input, so that
-        # detaching the transcoder removes only this hook and not hooks added by the user
-        self._input_capture_handle: Any = None
+        self.input_capture_handle: Any = None
 
     @property
     def sae(self) -> SAE[Any]:
         return self.__dict__["_sae"]
-
-    def attach_input_capture(self, hook_point: HookPoint) -> None:
-        """Add a permanent hook on hook_point that captures this transcoder's input."""
-        existing = list(hook_point.fwd_hooks)
-        hook_point.add_hook(
-            lambda tensor, hook: (self.capture_input(tensor), tensor)[1],  # noqa: ARG005
-            dir="fwd",
-            is_permanent=True,
-        )
-        # add_hook only returns the handle in some transformer-lens versions
-        self._input_capture_handle = next(
-            h for h in hook_point.fwd_hooks if all(h is not e for e in existing)
-        )
-
-    def detach_input_capture(self, hook_point: HookPoint) -> None:
-        """Remove the hook added by attach_input_capture, leaving other hooks alone."""
-        handle = self._input_capture_handle
-        if handle is None:
-            return
-        handle.hook.remove()
-        hook_point.fwd_hooks = [h for h in hook_point.fwd_hooks if h is not handle]
-        self._input_capture_handle = None
 
     def capture_input(self, x: torch.Tensor) -> None:
         """Capture input at input hook (for transcoders).
