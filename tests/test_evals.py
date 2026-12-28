@@ -39,6 +39,7 @@ from sae_lens.registry import SAE_CLASS_REGISTRY
 from sae_lens.saes.batchtopk_sae import (
     BatchTopKTrainingSAE,
 )
+from sae_lens.saes.befond_sae import BeFONDSAE
 from sae_lens.saes.sae import SAE, SAEMetadata, TrainingSAE
 from sae_lens.saes.standard_sae import (
     StandardSAE,
@@ -56,9 +57,11 @@ from tests.helpers import (
     NEEL_NANDA_C4_10K_DATASET,
     TINYSTORIES_MODEL,
     build_batchtopk_runner_cfg,
+    build_befond_sae_cfg,
     build_runner_cfg,
     build_sae_cfg,
     build_sae_cfg_for_arch,
+    build_temporal_sae_cfg,
     build_topk_runner_cfg,
     load_model_cached,
     load_model_copy,
@@ -1578,6 +1581,20 @@ def test_get_featurewise_weight_based_metrics_zero_norm_decoder_row_gives_zero_c
     ]
 
     assert cosine_sims == pytest.approx([2**-0.5, 0.0, 0.5])
+
+
+@pytest.mark.parametrize(
+    "sae",
+    [
+        TemporalSAE(build_temporal_sae_cfg(tied_weights=True)),
+        BeFONDSAE(build_befond_sae_cfg()),
+    ],
+    ids=["tied temporal", "befond"],
+)
+def test_get_featurewise_weight_based_metrics_is_empty_for_sae_without_encoder_weights(
+    sae: SAE[Any],
+):
+    assert get_featurewise_weight_based_metrics(sae) == {}
 
 
 @pytest.mark.parametrize("scaling_factor", [None, 3.0])

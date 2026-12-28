@@ -324,15 +324,13 @@ def run_evals(
 
 
 def get_featurewise_weight_based_metrics(sae: SAE[Any]) -> dict[str, Any]:
-    encoder_norms = sae.W_enc.norm(dim=-2).cpu().tolist()
-    encoder_decoder_cosine_sim = (
-        torch.nn.functional.cosine_similarity(sae.W_dec, sae.W_enc.T).cpu().tolist()
-    )
-
-    metrics = {
-        "encoder_norm": encoder_norms,
-        "encoder_decoder_cosine_sim": encoder_decoder_cosine_sim,
-    }
+    metrics: dict[str, Any] = {}
+    # TemporalSAE with tied weights and BeFONDSAE have no W_enc
+    if hasattr(sae, "W_enc"):
+        metrics["encoder_norm"] = sae.W_enc.norm(dim=-2).cpu().tolist()
+        metrics["encoder_decoder_cosine_sim"] = (
+            torch.nn.functional.cosine_similarity(sae.W_dec, sae.W_enc.T).cpu().tolist()
+        )
     if hasattr(sae, "b_enc") and sae.b_enc is not None:
         metrics["encoder_bias"] = sae.b_enc.cpu().tolist()  # type: ignore
     return metrics
