@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v6.61.1 (2026-12-28)
+
+### Fix
+
+* fix: reduce only broadcast dimensions in JumpReLU and Step backward (#890) ([`3780cd3`](https://github.com/decoderesearch/SAELens/commit/3780cd36473b13cca32d0ac44f9e4ff4c44a779b))
+
 ## v6.61.0 (2026-12-28)
 
 ### Feature
