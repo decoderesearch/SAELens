@@ -27,7 +27,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - use `pytest.approx` for floating point comparisons in tests, DO NOT use `abs(value) < tolerance`.
 - Do not add doc comments to test functions. The test name should be self-explanatory.
 - NEVER place imports inside of functions. ALWAYS import at the top of the file.
-- NEVER use `isinstance` checks in core library code (anything in `sae_lens/`). If behavior depends on the type of an object, put that behavior in a method or property on the class instead.
+- NEVER use `isinstance` to check for a specific SAE class (e.g. `Transcoder` or `TemporalSAE`) in core library code (anything in `sae_lens/`). Put behavior that differs between SAEs in a method or property on the SAE class instead. Checking for an abstract base class (e.g. `SAE`), or between the config classes a function is already restricted to, is fine.
 - Use parentheses for tensor shapes in docs and messages, e.g. (batch_size, num_features)
 - Keep code simple and readable. Avoid over-engineered or complex code.
 - ALWAYS add tests for new features.
