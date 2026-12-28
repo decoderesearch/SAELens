@@ -70,7 +70,8 @@ class HookedSAETransformer(HookedTransformer):
 
         WARNING: This SAE will be permanently attached until you remove it with
         reset_saes. This function will also overwrite any existing SAE attached
-        to the same hook point.
+        to the same hook point. If an SAE or transcoder attached at a different hook
+        already writes to this SAE's output hook, a ValueError is raised instead.
 
         Args:
             sae: The SAE or Transcoder to attach to the model.
@@ -86,6 +87,17 @@ class HookedSAETransformer(HookedTransformer):
         """
         input_hook = sae.cfg.metadata.hook_name
         output_hook = sae.cfg.metadata.hook_name_out or input_hook
+
+        # Only one SAE can replace a hook point, so two SAEs can't share an output hook
+        for name in self._acts_to_saes:
+            if (
+                name != input_hook
+                and self._transcoder_output_hooks.get(name, name) == output_hook
+            ):
+                raise ValueError(
+                    f"The SAE attached at {name} already writes to {output_hook}. "
+                    f"Remove it with reset_saes({name!r}) first."
+                )
 
         if (input_hook not in self._acts_to_saes) and (
             input_hook not in self.hook_dict
@@ -131,6 +143,7 @@ class HookedSAETransformer(HookedTransformer):
                     dir="fwd",
                     is_permanent=True,
                 )
+                wrapper.input_capture_handle = input_hook_point.fwd_hooks[-1]
             self._transcoder_output_hooks[input_hook] = output_hook
 
         # Store wrapper in _acts_to_saes and at output hook
@@ -160,11 +173,16 @@ class HookedSAETransformer(HookedTransformer):
         # Determine output hook location (different from input for transcoders)
         output_hook = self._transcoder_output_hooks.pop(act_name, act_name)
 
-        # For transcoders, clear permanent hooks from input hook point
+        # For transcoders, remove only our input capture hook, since the user may have
+        # their own permanent hooks on the input hook point
         if output_hook != act_name:
             input_hook_point = get_deep_attr(self, act_name)
             if isinstance(input_hook_point, HookPoint):
-                input_hook_point.remove_hooks(dir="fwd", including_permanent=True)
+                handle = self._acts_to_saes[act_name].input_capture_handle
+                handle.hook.remove()
+                input_hook_point.fwd_hooks = [
+                    h for h in input_hook_point.fwd_hooks if h is not handle
+                ]
 
         # Reset output hook location
         set_deep_attr(self, output_hook, HookPoint())

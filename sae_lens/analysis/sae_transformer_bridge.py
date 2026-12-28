@@ -177,7 +177,8 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
 
         WARNING: This SAE will be permanently attached until you remove it with
         reset_saes. This function will also overwrite any existing SAE attached
-        to the same hook point.
+        to the same hook point. If an SAE or transcoder attached at a different hook
+        already writes to this SAE's output hook, a ValueError is raised instead.
 
         Args:
             sae: The SAE or Transcoder to attach to the model.
@@ -218,6 +219,20 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
             logger.warning(f"No hook found for output {output_hook_alias}. Skipping.")
             return
 
+        # Only one SAE can replace a hook point, so two SAEs can't share an output hook
+        for name in self._acts_to_saes:
+            if (
+                name != self._attached_name(input_hook_alias)
+                and self._transcoder_output_hooks.get(
+                    name, self._resolve_hook_name(name)
+                )
+                == output_hook_actual
+            ):
+                raise ValueError(
+                    f"The SAE attached at {name} already writes to {output_hook_actual}. "
+                    f"Remove it with reset_saes({name!r}) first."
+                )
+
         # Fully detach whatever is attached under this hook name before replacing it.
         # A transcoder sits at its output hook, so overwriting only its
         # _acts_to_saes entry would leave it spliced into the model.
@@ -254,6 +269,7 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
                     dir="fwd",
                     is_permanent=True,
                 )
+                wrapper.input_capture_handle = input_hook_point.fwd_hooks[-1]
             self._transcoder_output_hooks[input_hook_alias] = output_hook_actual
 
         # Store wrapper in _acts_to_saes and at output hook. The replaced HookPoint
@@ -297,14 +313,19 @@ class SAETransformerBridge(TransformerBridge):  # type: ignore[misc,no-untyped-c
         # Determine output hook location (different from input for transcoders)
         output_hook = self._transcoder_output_hooks.pop(act_name, actual_name)
 
-        # For transcoders, clear permanent hooks from input hook point
+        # Get wrapper before resetting to clean up its hooks
+        wrapper = self._acts_to_saes[act_name]
+
+        # For transcoders, remove only our input capture hook, since the user may have
+        # their own permanent hooks on the input hook point
         if output_hook != actual_name:
             input_hook_point = get_deep_attr(self, actual_name)
             if isinstance(input_hook_point, HookPoint):
-                input_hook_point.remove_hooks(dir="fwd", including_permanent=True)
-
-        # Get wrapper before resetting to clean up its hooks
-        wrapper = self._acts_to_saes[act_name]
+                handle = wrapper.input_capture_handle
+                handle.hook.remove()
+                input_hook_point.fwd_hooks = [
+                    h for h in input_hook_point.fwd_hooks if h is not handle
+                ]
 
         # Remove wrapper's internal hooks from registry, under both names
         output_alias = wrapper.sae.cfg.metadata.hook_name_out or act_name

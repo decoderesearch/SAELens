@@ -53,6 +53,7 @@ class _SAEWrapper(nn.Module):  # pyright: ignore[reportUnusedClass]
         self.exclude_special_tokens = exclude_special_tokens
         self._captured_input: torch.Tensor | None = None
         self._token_mask: torch.Tensor | None = None
+        self.input_capture_handle: Any = None
 
     @property
     def sae(self) -> SAE[Any]:

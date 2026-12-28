@@ -1036,6 +1036,62 @@ def test_add_transcoder_replacing_sae_detaches_it_from_input_hook(
     assert_close(model(prompt), original_logits, atol=1e-4)
 
 
+@pytest.mark.parametrize("removal", ["run_with_saes", "reset_saes", "saes_context"])
+def test_removing_transcoder_keeps_user_permanent_hooks_on_its_input_hook(
+    model: HookedSAETransformer,
+    transcoder: Transcoder,
+    original_logits: torch.Tensor,
+    removal: str,
+):
+    steering = torch.randn(model.cfg.d_model)
+    model.add_perma_hook(
+        "blocks.0.mlp.hook_in",
+        lambda x, hook: x + steering,  # noqa: ARG005
+    )
+    try:
+        steered_logits = model(prompt)
+        assert_not_close(steered_logits, original_logits)
+
+        if removal == "run_with_saes":
+            model.run_with_saes(prompt, saes=[transcoder])
+        elif removal == "reset_saes":
+            model.add_sae(transcoder)
+            model.reset_saes()
+        else:
+            with model.saes(saes=[transcoder]):
+                model(prompt)
+
+        # Only the transcoder's own input capture hook is removed
+        assert_close(model(prompt), steered_logits)
+    finally:
+        model.reset_hooks(including_permanent=True)
+    assert_close(model(prompt), original_logits)
+
+
+@pytest.mark.parametrize("transcoder_first", [False, True])
+def test_add_sae_raises_when_another_sae_writes_to_the_same_output_hook(
+    model: HookedSAETransformer,
+    transcoder: Transcoder,
+    original_logits: torch.Tensor,
+    transcoder_first: bool,
+):
+    sae = get_hooked_sae(model, "blocks.0.hook_mlp_out")
+    first, second = (transcoder, sae) if transcoder_first else (sae, transcoder)
+    model.add_sae(first)
+    first_logits = model(prompt)
+
+    with pytest.raises(ValueError, match="already writes to"):
+        model.add_sae(second)
+    with pytest.raises(ValueError, match="already writes to"):
+        model.run_with_saes(prompt, saes=[second])
+
+    # The SAE that was already attached is left in place
+    assert model.acts_to_saes == {first.cfg.metadata.hook_name: first}
+    assert_close(model(prompt), first_logits)
+    model.reset_saes()
+    assert_close(model(prompt), original_logits)
+
+
 def test_transcoder_run_with_cache(
     model: HookedSAETransformer,
     transcoder: Transcoder,
