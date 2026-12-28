@@ -292,11 +292,8 @@ def test_JumpReLUTrainingBSF_keeps_init_threshold_when_init_l0_is_none():
     assert sae.block_norm_std.item() == pytest.approx(block_norms_std.item())
 
 
-def test_JumpReLUTrainingBSFConfig_disables_init_l0_by_default():
-    cfg = JumpReLUTrainingBSFConfig(d_in=16, d_sae=32, block_size=4)
-    assert cfg.jumprelu_init_l0 is None
-    sae = JumpReLUTrainingBSF(cfg)
-    assert_close(sae.threshold, torch.full((8,), cfg.jumprelu_init_threshold))
+def test_JumpReLUTrainingBSFConfig_sets_thresholds_from_the_first_batch_by_default():
+    assert JumpReLUTrainingBSFConfig(d_in=16, d_sae=32).jumprelu_init_l0 == 32.0
 
 
 def test_JumpReLUTrainingBSF_initializes_decoder_rows_to_unit_norm_by_default():

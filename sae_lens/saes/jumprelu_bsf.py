@@ -116,11 +116,11 @@ class JumpReLUTrainingBSFConfig(TrainingBSFConfig):
     Args:
         jumprelu_init_threshold (float): Initial threshold of every block, used when
             jumprelu_init_l0 is None.
-        jumprelu_init_l0 (float | None): If set, on the first training batch every
-            block's threshold is set to the block norm that gives this many active
-            blocks per sample on average, measured on the samples whose input norm is
-            at most twice the batch median. This replaces jumprelu_init_threshold.
-            None (the default) disables this.
+        jumprelu_init_l0 (float | None): On the first training batch, every block's
+            threshold is set to the block norm that gives this many active blocks per
+            sample on average, measured on the samples whose input norm is at most
+            twice the batch median. Use None to disable this and start the thresholds
+            at jumprelu_init_threshold.
         jumprelu_kernel ("gaussian" | "rectangle"): Kernel of the straight-through
             estimator, which replaces the derivative of the step function in the
             backward pass. With bandwidth b, "gaussian" is the normal density with
@@ -154,7 +154,7 @@ class JumpReLUTrainingBSFConfig(TrainingBSFConfig):
 
     decoder_init_norm: float | None = 1.0
     jumprelu_init_threshold: float = 0.01
-    jumprelu_init_l0: float | None = None
+    jumprelu_init_l0: float | None = 32.0
     jumprelu_kernel: Literal["gaussian", "rectangle"] = "gaussian"
     jumprelu_bandwidth: float = 1.0
     jumprelu_bandwidth_scale_by_std: bool = True
@@ -188,8 +188,8 @@ class JumpReLUTrainingBSF(TrainingBSF[JumpReLUTrainingBSFConfig]):
     JumpReLUTrainingSAE, the threshold is parameterized directly and projected to be
     non-negative.
 
-    The thresholds start at jumprelu_init_threshold, or are set from the first
-    training batch if jumprelu_init_l0 is given. By default the estimator uses a
+    The thresholds are set from the first training batch (see jumprelu_init_l0), or
+    start at jumprelu_init_threshold if jumprelu_init_l0 is None. By default the estimator uses a
     Gaussian kernel whose bandwidth follows the running standard deviation of the
     block norms (see jumprelu_kernel and jumprelu_bandwidth_scale_by_std).
     """
