@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v6.61.2 (2026-12-28)
+
+### Fix
+
+* fix: evaluate every eval_frequency steps in SyntheticSAERunner (#891) ([`cdc19b6`](https://github.com/decoderesearch/SAELens/commit/cdc19b6bab567360e7725cfb30f6e2a15d1067b5))
+
 ## v6.61.1 (2026-12-28)
 
 ### Fix
