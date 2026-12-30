@@ -2,6 +2,7 @@ import json
 import warnings
 from pathlib import Path
 from typing import Any, Literal, cast
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
@@ -21,6 +22,7 @@ from sae_lens.pretokenize_runner import (
     _tokenize_example,
     get_special_token_from_cfg,
     pretokenize_dataset,
+    push_to_hugging_face_hub,
 )
 
 
@@ -433,3 +435,17 @@ def test_tokenize_example_with_string_warns(
     decoded = ts_tokenizer.decode(tokens)
     assert "<|user|>" in decoded
     assert "hello world" in decoded
+
+
+@patch("sae_lens.pretokenize_runner.HfApi")
+def test_push_to_hugging_face_hub_uploads_metadata_to_hf_revision(
+    mock_hf_api: MagicMock,
+):
+    dataset = MagicMock(spec=Dataset)
+    cfg = PretokenizeRunnerConfig(hf_repo_id="user/repo", hf_revision="v2")
+    push_to_hugging_face_hub(dataset, cfg)
+
+    assert dataset.push_to_hub.call_args.kwargs["revision"] == "v2"
+    upload_kwargs = mock_hf_api.return_value.upload_file.call_args.kwargs
+    assert upload_kwargs["path_in_repo"] == "sae_lens.json"
+    assert upload_kwargs["revision"] == "v2"
