@@ -2221,6 +2221,35 @@ def test_explained_variance_low_precision_with_nonzero_mean(dtype: torch.dtype):
         ) == pytest.approx(0.75)
 
 
+@pytest.mark.parametrize(
+    ("dtype", "offset"), [(torch.float32, 10_000), (torch.float64, 1_000_000_000)]
+)
+def test_explained_variance_preserves_small_variations_around_large_means(
+    dtype: torch.dtype, offset: int
+):
+    # Unit variance and squared error 0.25 are unchanged by a common offset.
+    x = torch.tensor([[-1.0], [-1.0], [1.0], [1.0]], dtype=dtype) + offset
+    x_hat = x + 0.5
+
+    # For the two constant batches, all variance is between batch means.
+    for sizes in ([4], [2, 2], [1, 0, 3]):
+        assert _explained_variance(
+            list(x.split(sizes)), list(x_hat.split(sizes))
+        ) == pytest.approx(0.75)
+
+
+def test_explained_variance_preserves_differences_between_rounded_batch_means():
+    # The samples are exactly representable, but the means of the two
+    # halves (offset + 1 and offset + 3) are not.
+    x = torch.tensor([[0.0], [2.0], [2.0], [4.0]], dtype=torch.float64) + 2**53
+    x_hat = x + 2
+
+    for sizes in ([4], [2, 2], [1, 0, 3]):
+        assert _explained_variance(
+            list(x.split(sizes)), list(x_hat.split(sizes))
+        ) == pytest.approx(-1.0)
+
+
 def test_explained_variance_invariant_to_input_bias():
     # Use float64 to avoid catastrophic cancellation with large biases
     d_model = 8
