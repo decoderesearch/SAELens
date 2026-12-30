@@ -291,6 +291,93 @@ def test_run_evals_feature_density_only(
     ]
 
 
+@pytest.mark.parametrize(
+    "seqpos_slice,ignore_tokens,excluded_ids",
+    [
+        ((1, None, 2), False, [0, 3, 6]),
+        ((None, -1, 2), [3], [2, 3, 4, 5, 7]),
+    ],
+)
+def test_run_evals_seqpos_slice_matches_excluding_the_same_tokens(
+    feature_density_eval_inputs: tuple[HookedRootModule, StandardSAE, ActivationsStore],
+    seqpos_slice: tuple[int | None, ...],
+    ignore_tokens: bool | list[int],
+    excluded_ids: list[int],
+):
+    model, sae, store = feature_density_eval_inputs
+    random_params(sae)
+    with torch.no_grad():
+        sae.b_dec.zero_()
+        sae.W_enc[:, 0].zero_()
+        sae.b_enc[0] = 1
+    args = sae, store, model, ActivationScaler(), get_eval_everything_config(2, 1, 1)
+    expected, expected_features = run_evals(*args, exclude_special_tokens=excluded_ids)
+
+    sae.cfg.metadata.seqpos_slice = seqpos_slice
+    metrics, features = run_evals(*args, exclude_special_tokens=ignore_tokens)
+
+    assert features["feature_density"][0] == pytest.approx(1)
+    for group in expected.keys() - {"token_stats"}:
+        assert metrics[group] == pytest.approx(expected[group], nan_ok=True)
+    for name, values in expected_features.items():
+        assert features[name] == pytest.approx(values, nan_ok=True)
+    assert metrics["token_stats"] == {
+        "total_tokens_eval_reconstruction": 4,
+        "total_tokens_eval_sparsity_variance": 4,
+    }
+
+
+def test_run_evals_rejects_empty_seqpos_slice():
+    sae = StandardTrainingSAE(build_runner_cfg().sae)
+    sae.cfg.metadata.seqpos_slice = (4, None)
+    store = MagicMock(context_size=4)
+    with pytest.raises(ValueError, match="empty range"):
+        run_evals(
+            sae, store, MagicMock(), ActivationScaler(), exclude_special_tokens=False
+        )
+
+
+def test_run_evals_slices_before_batchtopk_selects_features():
+    cfg = build_batchtopk_runner_cfg(d_in=2, d_sae=2, k=1)
+    sae = BatchTopKTrainingSAE(cfg.sae)
+    with torch.no_grad():
+        sae.W_enc.copy_(torch.eye(2))
+        sae.W_dec.copy_(torch.eye(2))
+        sae.b_enc.zero_()
+        sae.b_dec.zero_()
+
+    store = MagicMock(context_size=3, seqpos_slice=(-2, None))
+    store.get_batch_tokens.return_value = torch.tensor([[0, 1, 2]])
+    acts = torch.tensor([[[90.0, 80.0], [2.0, 0.0], [1.0, 0.0]]])
+
+    def run_with_hooks(*_args: Any, fwd_hooks: Any, **_kwargs: Any):
+        return fwd_hooks[0][1](acts.clone(), None), None
+
+    model = MagicMock(return_value=(acts, None))
+    model.run_with_hooks.side_effect = run_with_hooks
+    model.run_with_cache.return_value = (None, {sae.cfg.metadata.hook_name: acts})
+    metrics, features = run_evals(
+        sae,
+        store,
+        model,
+        ActivationScaler(),
+        EvalConfig(
+            batch_size_prompts=1,
+            n_eval_reconstruction_batches=1,
+            compute_kl=True,
+            compute_variance_metrics=True,
+            compute_featurewise_density_statistics=True,
+        ),
+        exclude_special_tokens=False,
+    )
+    assert metrics["model_behavior_preservation"]["kl_div_with_sae"] == pytest.approx(
+        0, abs=1e-6
+    )
+    assert metrics["reconstruction_quality"]["mse"] == pytest.approx(0)
+    assert metrics["reconstruction_quality"]["explained_variance"] == pytest.approx(1)
+    assert features["feature_density"] == pytest.approx([1, 0])
+
+
 def test_run_evals_omits_feature_density_when_not_requested(
     feature_density_eval_inputs: tuple[HookedRootModule, StandardSAE, ActivationsStore],
 ):
@@ -611,8 +698,7 @@ def test_reconstruction_preserves_excluded_tokens_and_other_heads(
         return torch.zeros_like(x)
 
     sae = MagicMock()
-    sae.cfg.metadata.hook_name = hook_name
-    sae.cfg.metadata.hook_head_index = head_index
+    sae.cfg.metadata = SAEMetadata(hook_name=hook_name, hook_head_index=head_index)
     sae.device = torch.device("cpu")
     sae.encode.side_effect = encode
     sae.decode.side_effect = lambda x: torch.full_like(x, 6.0)
@@ -667,8 +753,7 @@ def test_zero_ablation_preserves_excluded_tokens_and_other_heads(
         activations = activations.reshape(2, 3, 2, 2)
 
     sae = MagicMock()
-    sae.cfg.metadata.hook_name = hook_name
-    sae.cfg.metadata.hook_head_index = head_index
+    sae.cfg.metadata = SAEMetadata(hook_name=hook_name, hook_head_index=head_index)
     sae.device = torch.device("cpu")
     sae.encode.side_effect = torch.zeros_like
     sae.decode.side_effect = torch.zeros_like
@@ -712,13 +797,12 @@ def test_run_evals_reconstructs_and_scores_only_non_excluded_tokens(
     included = tokens != 0
 
     sae = MagicMock()
-    sae.cfg.metadata.hook_name = hook_name
-    sae.cfg.metadata.hook_head_index = None
+    sae.cfg.metadata = SAEMetadata(hook_name=hook_name)
     sae.device = torch.device("cpu")
     sae.encode.side_effect = lambda x: x
     sae.decode.side_effect = torch.zeros_like
     sae.side_effect = lambda x: sae.decode(sae.encode(x))
-    activation_store = MagicMock()
+    activation_store = MagicMock(context_size=tokens.shape[1], seqpos_slice=(None,))
     activation_store.get_batch_tokens.return_value = tokens
 
     def zero_included_tokens(activations: torch.Tensor, hook: Any):  # noqa: ARG001
@@ -764,8 +848,7 @@ def test_identity_reconstruction_preserves_predictions_with_excluded_tokens(
         act_fn="relu",
     )
     sae = MagicMock()
-    sae.cfg.metadata.hook_name = "blocks.0.hook_resid_pre"
-    sae.cfg.metadata.hook_head_index = None
+    sae.cfg.metadata = SAEMetadata(hook_name="blocks.0.hook_resid_pre")
     sae.device = torch.device("cpu")
     sae.encode.side_effect = lambda x: x
     sae.decode.side_effect = lambda x: x
@@ -1572,15 +1655,14 @@ def test_density_mask_is_only_allocated_when_requested(compute_density: bool):
     )
     sae = MagicMock()
     sae.cfg.d_sae = features.shape[-1]
-    sae.cfg.metadata.hook_name = hook_name
-    sae.cfg.metadata.hook_head_index = None
+    sae.cfg.metadata = SAEMetadata(hook_name=hook_name)
     sae.device = torch.device("cpu")
     sae.encode.return_value = features
     sae.decode.return_value = inputs * 0.5
     sae.side_effect = lambda x: sae.decode(sae.encode(x))
     model = MagicMock()
     model.run_with_cache.return_value = (None, {hook_name: inputs})
-    store = MagicMock()
+    store = MagicMock(seqpos_slice=(None,))
     store.get_batch_tokens.return_value = tokens
 
     with torch.profiler.profile(
@@ -1877,7 +1959,7 @@ def test_get_sparsity_and_variance_metrics_relative_reconstruction_bias_is_invar
 
     model = MagicMock()
     model.run_with_cache.side_effect = run_with_cache
-    store = MagicMock()
+    store = MagicMock(seqpos_slice=(None,))
     store.get_batch_tokens.side_effect = [
         tokens[start : start + eval_batch_size_prompts]
         for start in range(0, tokens.shape[0], eval_batch_size_prompts)
