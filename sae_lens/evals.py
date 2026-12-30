@@ -413,45 +413,59 @@ def get_downstream_reconstruction_metrics(
 class ExplainedVarianceCalculator:
     """Streaming calculator for explained variance (R²) over batches.
 
-    Computes 1 - E[||x - x_hat||²] / Var(x), where Var(x) = E[||x||²] - ||E[x]||²
-    is the total variance summed over dimensions. Batches may have different
-    sizes; every sample is weighted equally.
-
-    Cross-batch sums are accumulated on CPU in float64, since Var(x) is a
-    difference of two large nearly-equal numbers when activations have a large
-    mean component and is prone to catastrophic cancellation.
+    Computes 1 - E[||x - x_hat||²] / Var(x), where Var(x) is the sum of the
+    per-dimension population variances. Merge centered batch statistics on
+    CPU in float64, weighting each sample equally even for uneven batches.
     """
 
     def __init__(self) -> None:
-        self.sum_x: torch.Tensor | None = None
-        self.sum_squared_norm = 0.0
+        self.origin: torch.Tensor | None = None
+        self.mean: torch.Tensor | None = None
+        self.sum_squared_deviations = 0.0
         self.sum_squared_residual = 0.0
         self.num_samples = 0
 
+    @torch.no_grad()
     def add_batch(self, sae_output: torch.Tensor, hidden_acts: torch.Tensor) -> None:
         """Add a batch. Both shapes: (batch_size, hidden_dim)."""
+        batch_size = hidden_acts.shape[0]
+        if batch_size == 0:
+            return
+
         # Promote before squaring or reducing: converting a low-precision sum
         # afterwards cannot recover overflow or variance lost to rounding.
         hidden_acts = hidden_acts.to(
             torch.promote_types(hidden_acts.dtype, torch.float32)
         )
-        batch_sum = safe_to(hidden_acts.sum(dim=0), "cpu", torch.float64)
-        self.sum_x = batch_sum if self.sum_x is None else self.sum_x + batch_sum
-        self.sum_squared_norm += hidden_acts.pow(2).sum().item()
+        # Keep all means relative to the same sample. Adding the offset back
+        # can round away differences between batches even in float64.
+        if self.origin is None:
+            self.origin = hidden_acts[0].clone()
         self.sum_squared_residual += (hidden_acts - sae_output).pow(2).sum().item()
-        self.num_samples += hidden_acts.shape[0]
+        centered = hidden_acts - self.origin.to(hidden_acts.device)
+        mean = centered.mean(dim=0)
+        batch_mean = safe_to(mean, "cpu", torch.float64)
+        self.sum_squared_deviations += centered.sub_(mean).square_().sum().item()
+
+        # Pool the within-batch and between-batch sums of squares (Chan's formula).
+        total = self.num_samples + batch_size
+        if self.mean is None:
+            self.mean = batch_mean
+        else:
+            delta = batch_mean - self.mean
+            self.sum_squared_deviations += (
+                delta.square().sum().item() * self.num_samples * batch_size / total
+            )
+            self.mean = self.mean + delta * (batch_size / total)
+
+        self.num_samples = total
 
     def compute(self) -> float:
         """Return explained variance (R²) across all samples."""
-        if self.num_samples == 0 or self.sum_x is None:
+        if self.num_samples == 0:
             return 0.0
 
-        # Total variance = E[||x||²] - ||E[x]||²
-        mean_squared_norm = self.sum_squared_norm / self.num_samples
-        mean_x = self.sum_x / self.num_samples
-        total_variance = mean_squared_norm - mean_x.pow(2).sum().item()
-
-        # MSE = E[||x - x_hat||²]
+        total_variance = self.sum_squared_deviations / self.num_samples
         mse = self.sum_squared_residual / self.num_samples
 
         if total_variance < 1e-10:
