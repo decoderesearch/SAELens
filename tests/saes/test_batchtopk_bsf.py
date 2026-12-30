@@ -122,3 +122,8 @@ def test_BatchTopKTrainingBSF_saves_as_a_JumpReLUBSF_that_matches_the_batch_topk
     assert loaded.threshold.shape == (16,)
     assert_close(loaded.encode(x), acts, atol=1e-5)
     assert_close(loaded(x), sae(x), atol=1e-5)
+
+
+def test_BatchTopKTrainingBSFConfig_rejects_k_greater_than_the_number_of_blocks():
+    with pytest.raises(ValueError, match="number of blocks"):
+        build_batchtopk_bsf_training_cfg(d_in=4, d_sae=8, block_size=4, k=2.5)

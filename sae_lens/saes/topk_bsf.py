@@ -33,6 +33,16 @@ def _validate_block_size(d_sae: int, block_size: int) -> None:
         )
 
 
+def _validate_k(k: float, d_sae: int, block_size: int) -> None:
+    # topk over the blocks fails on the first forward pass if k is above the block count
+    n_blocks = d_sae // block_size
+    if k > n_blocks:
+        raise ValueError(
+            f"k ({k}) must not be greater than the number of blocks ({n_blocks} = "
+            f"d_sae {d_sae} // block_size {block_size})"
+        )
+
+
 @dataclass
 class TopKBSFConfig(BSFConfig):
     """
@@ -61,6 +71,7 @@ class TopKBSFConfig(BSFConfig):
     def __post_init__(self):
         super().__post_init__()
         _validate_block_size(self.d_sae, self.block_size)
+        _validate_k(self.k, self.d_sae, self.block_size)
 
     @override
     @classmethod
@@ -213,6 +224,7 @@ class TopKTrainingBSFConfig(TrainingBSFConfig):
             )
         super().__post_init__()
         _validate_block_size(self.d_sae, self.block_size)
+        _validate_k(self.k, self.d_sae, self.block_size)
 
     @override
     @classmethod
