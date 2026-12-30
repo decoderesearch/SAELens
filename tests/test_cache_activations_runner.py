@@ -212,6 +212,16 @@ def test_cache_activations_runner_to_string():
     assert "d_in=512" in result
 
 
+def test_cache_activations_runner_to_string_reports_disk_space_for_all_dimensions():
+    runner = CacheActivationsRunner(_default_cfg(Path("tmp_path")))
+    runner.cfg = dataclasses.replace(
+        runner.cfg, training_tokens=1_024_000, buffer_size_gb=1.0
+    )
+
+    # 1_024_000 tokens * 512 dimensions * 4 bytes = 2.097 GB
+    assert "Disk space required: 2.10 GB" in str(runner)
+
+
 def test_activations_store_refreshes_dataset_when_it_runs_out(tmp_path: Path):
     context_size = 8
     n_sequences_in_buffer = 4

@@ -16,7 +16,6 @@ from sae_lens.config import CacheActivationsRunnerConfig
 from sae_lens.load_model import load_model
 from sae_lens.training.activations_store import ActivationsStore
 from sae_lens.transformer_lens_compat import HookedRootModule
-from sae_lens.util import str_to_dtype
 
 
 def _mk_activations_store(
@@ -95,13 +94,8 @@ class CacheActivationsRunner:
 
         """
 
-        bytes_per_token = (
-            self.cfg.d_in * self.cfg.dtype.itemsize
-            if isinstance(self.cfg.dtype, torch.dtype)
-            else str_to_dtype(self.cfg.dtype).itemsize
-        )
         total_training_tokens = self.cfg.n_seq_in_dataset * self.context_size
-        total_disk_space_gb = total_training_tokens * bytes_per_token / 10**9
+        total_disk_space_gb = total_training_tokens * self.cfg.bytes_per_token / 10**9
 
         return (
             f"Activation Cache Runner:\n"
