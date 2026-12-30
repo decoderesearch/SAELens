@@ -59,6 +59,20 @@ def test_TopKBSF_configs_reject_d_sae_that_is_not_a_multiple_of_block_size(
         config_class(d_in=4, d_sae=8, block_size=block_size)
 
 
+@pytest.mark.parametrize("config_class", [TopKBSFConfig, TopKTrainingBSFConfig])
+def test_TopKBSF_configs_reject_k_greater_than_the_number_of_blocks(
+    config_class: type[TopKBSFConfig | TopKTrainingBSFConfig],
+):
+    with pytest.raises(ValueError, match="number of blocks"):
+        config_class(d_in=4, d_sae=8, block_size=4, k=3)
+
+
+def test_TopKBSF_keeps_every_block_when_k_equals_the_number_of_blocks():
+    sae = _identity_topk_bsf(k=2, d=8, block_size=4)
+    x = torch.randn(5, 8)
+    assert_close(sae.encode(x), x)
+
+
 def test_TopKBSF_get_W_dec_norm_gives_each_latent_the_frobenius_norm_of_its_block():
     sae = TopKBSF(TopKBSFConfig(d_in=2, d_sae=4, block_size=2, k=1))
     sae.W_dec.data = torch.tensor([[3.0, 0.0], [0.0, 4.0], [1.0, 0.0], [0.0, 0.0]])
