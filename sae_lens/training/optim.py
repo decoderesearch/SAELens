@@ -38,6 +38,15 @@ def get_lr_scheduler(
     """
     base_scheduler_steps = training_steps - warm_up_steps - decay_steps
     norm_scheduler_name = scheduler_name.lower()
+    # The constant schedule has no shape of its own, so it can run for 0 steps.
+    min_scheduler_steps = 0 if norm_scheduler_name == "constant" else 1
+    if base_scheduler_steps < min_scheduler_steps:
+        raise ValueError(
+            f"warm_up_steps ({warm_up_steps}) and decay_steps ({decay_steps}) leave "
+            f"{base_scheduler_steps} of {training_steps} training_steps for the "
+            f"{scheduler_name} schedule, which needs at least {min_scheduler_steps}. "
+            "Reduce warm_up_steps or decay_steps, or train for longer."
+        )
     main_scheduler = _get_main_lr_scheduler(
         norm_scheduler_name,
         optimizer,
