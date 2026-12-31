@@ -20,7 +20,7 @@ from sae_lens.saes.sae import SAE
 from sae_lens.synthetic.activation_generator import ActivationGenerator
 from sae_lens.synthetic.feature_dictionary import FeatureDictionary
 from sae_lens.training.activation_scaler import ActivationScaler
-from sae_lens.util import cosine_similarities
+from sae_lens.util import cosine_similarities, safe_to
 
 
 def mean_correlation_coefficient(
@@ -400,6 +400,18 @@ def eval_sae_on_synthetic_data(
 
     # Get decoder and GT features for metrics that don't depend on samples
     sae_decoder = sae.W_dec
+    if activation_scaler.whitening is not None:
+        dtype = torch.promote_types(
+            sae_decoder.dtype, activation_scaler.whitening.inverse_matrix.dtype
+        )
+        unwhitening_matrix = safe_to(
+            activation_scaler.whitening.inverse_matrix,
+            device=sae_decoder.device,
+            dtype=dtype,
+        )
+        sae_decoder = (
+            sae_decoder.to(unwhitening_matrix.dtype) @ unwhitening_matrix
+        ).to(sae_decoder.dtype)
     gt_features = feature_dict.feature_vectors
 
     # Initialize calculators

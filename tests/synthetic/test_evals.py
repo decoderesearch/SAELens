@@ -14,7 +14,7 @@ from sae_lens.synthetic import (
     mean_correlation_coefficient,
 )
 from sae_lens.synthetic.evals import DeadLatentsCalculator, L0Calculator
-from sae_lens.training.activation_scaler import ActivationScaler
+from sae_lens.training.activation_scaler import ActivationScaler, ActivationWhitening
 from tests.helpers import build_topk_sae_training_cfg, random_params
 
 
@@ -529,6 +529,146 @@ class TestEvalSaeOnSyntheticDataWithActivationScaling:
         assert result_with_scaling.classification.recall == pytest.approx(
             result_folded.classification.recall, rel=0.02
         )
+
+    def test_whitened_eval_matches_folded_sae_eval(self) -> None:
+        hidden_dim = 4
+        num_features = 6
+
+        feature_dict = FeatureDictionary(
+            num_features=num_features,
+            hidden_dim=hidden_dim,
+        )
+        activations_gen = ActivationGenerator(
+            num_features=num_features,
+            firing_probabilities=0.25,
+        )
+
+        # Deterministic orthogonal rotation + strong anisotropic scales (no RNG seed)
+        rot = (
+            torch.tensor(
+                [
+                    [1.0, 1.0, 1.0, 1.0],
+                    [1.0, -1.0, 1.0, -1.0],
+                    [1.0, 1.0, -1.0, -1.0],
+                    [1.0, -1.0, -1.0, 1.0],
+                ],
+                dtype=torch.float64,
+            )
+            / 2.0
+        )
+        scales = torch.tensor([0.1, 0.5, 4.0, 25.0], dtype=torch.float64)
+        whitening = ActivationWhitening(
+            mean=torch.tensor([0.5, -1.0, 0.25, 2.0], dtype=torch.float64),
+            matrix=(rot * scales.rsqrt()).contiguous(),
+            inverse_matrix=(scales.sqrt().unsqueeze(1) * rot.T).contiguous(),
+        )
+        scaler = ActivationScaler(whitening=whitening)
+
+        sae = StandardTrainingSAE(
+            StandardTrainingSAEConfig(d_in=hidden_dim, d_sae=num_features)
+        )
+        random_params(sae)
+
+        folded_sae = StandardTrainingSAE(
+            StandardTrainingSAEConfig(d_in=hidden_dim, d_sae=num_features)
+        )
+        folded_sae.load_state_dict(sae.state_dict())
+        folded_sae.fold_activation_whitening(
+            mean=whitening.mean,
+            whitening_matrix=whitening.matrix,
+            unwhitening_matrix=whitening.inverse_matrix,
+        )
+
+        result_whitened = eval_sae_on_synthetic_data(
+            sae=sae,
+            feature_dict=feature_dict,
+            activations_generator=activations_gen,
+            num_samples=200_000,
+            batch_size=10_000,
+            activation_scaler=scaler,
+        )
+        result_folded = eval_sae_on_synthetic_data(
+            sae=folded_sae,
+            feature_dict=feature_dict,
+            activations_generator=activations_gen,
+            num_samples=200_000,
+            batch_size=10_000,
+            activation_scaler=None,
+        )
+
+        assert result_whitened.mcc == pytest.approx(result_folded.mcc, rel=1e-5)
+        assert result_whitened.uniqueness == pytest.approx(result_folded.uniqueness)
+        assert result_whitened.classification.precision == pytest.approx(
+            result_folded.classification.precision, rel=0.03
+        )
+        assert result_whitened.classification.recall == pytest.approx(
+            result_folded.classification.recall, rel=0.03
+        )
+        assert result_whitened.classification.f1_score == pytest.approx(
+            result_folded.classification.f1_score, rel=0.03
+        )
+        assert result_whitened.explained_variance == pytest.approx(
+            result_folded.explained_variance, rel=0.02
+        )
+
+    def test_whitened_eval_recovers_perfect_mcc_for_whitened_ground_truth_sae(
+        self,
+    ) -> None:
+        hidden_dim = 4
+        num_features = 4
+        gt_vecs = torch.eye(hidden_dim)
+        feature_dict = FeatureDictionary(
+            num_features=num_features, hidden_dim=hidden_dim, initializer=None
+        )
+        with torch.no_grad():
+            feature_dict.feature_vectors.copy_(gt_vecs)
+        activations_gen = ActivationGenerator(
+            num_features=num_features, firing_probabilities=0.25
+        )
+
+        rot = (
+            torch.tensor(
+                [
+                    [1.0, 1.0, 1.0, 1.0],
+                    [1.0, -1.0, 1.0, -1.0],
+                    [1.0, 1.0, -1.0, -1.0],
+                    [1.0, -1.0, -1.0, 1.0],
+                ],
+                dtype=torch.float64,
+            )
+            / 2.0
+        )
+        scales = torch.tensor([0.05, 0.5, 5.0, 50.0], dtype=torch.float64)
+        mean = torch.tensor([1.0, -0.5, 0.25, -2.0], dtype=torch.float64)
+        whitening = ActivationWhitening(
+            mean=mean,
+            matrix=(rot * scales.rsqrt()).contiguous(),
+            inverse_matrix=(scales.sqrt().unsqueeze(1) * rot.T).contiguous(),
+        )
+        scaler = ActivationScaler(whitening=whitening)
+
+        sae = StandardTrainingSAE(
+            StandardTrainingSAEConfig(
+                d_in=hidden_dim, d_sae=num_features, apply_b_dec_to_input=True
+            )
+        )
+        with torch.no_grad():
+            sae.W_dec.copy_((gt_vecs.double() @ whitening.matrix).float())
+            sae.b_dec.copy_((-mean @ whitening.matrix).float())
+            sae.W_enc.copy_((whitening.inverse_matrix @ gt_vecs.double().T).float())
+            sae.b_enc.zero_()
+
+        result = eval_sae_on_synthetic_data(
+            sae=sae,
+            feature_dict=feature_dict,
+            activations_generator=activations_gen,
+            num_samples=20_000,
+            batch_size=5_000,
+            activation_scaler=scaler,
+        )
+
+        assert result.mcc == pytest.approx(1.0, abs=1e-5)
+        assert result.uniqueness == pytest.approx(1.0)
 
 
 class TestEvalSaeOnSyntheticDataWithSparseTensors:
