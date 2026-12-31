@@ -225,6 +225,51 @@ def test_get_scheduler_cosineannealingwarmrestarts_does_not_restart_after_last_c
 
 
 @pytest.mark.parametrize(
+    "scheduler_name, warm_up_steps, decay_steps",
+    [
+        ("cosineannealing", 14, 10),
+        ("cosineannealing", 20, 0),
+        ("cosineannealing", 0, 20),
+        ("cosineannealingwarmrestarts", 14, 10),
+        ("cosineannealingwarmrestarts", 20, 0),
+        ("constant", 14, 10),
+    ],
+)
+def test_get_scheduler_errors_if_warm_up_and_decay_leave_no_main_steps(
+    optimizer: Adam, scheduler_name: str, warm_up_steps: int, decay_steps: int
+):
+    with pytest.raises(ValueError, match="of 20 training_steps"):
+        get_lr_scheduler(
+            scheduler_name,
+            optimizer,
+            lr=LR,
+            training_steps=20,
+            warm_up_steps=warm_up_steps,
+            decay_steps=decay_steps,
+            lr_end=LR / 10,
+            num_cycles=1,
+        )
+
+
+def test_get_scheduler_constant_can_be_all_warm_up_and_decay(optimizer: Adam):
+    scheduler = get_lr_scheduler(
+        "constant",
+        optimizer,
+        lr=LR,
+        training_steps=4,
+        warm_up_steps=2,
+        decay_steps=2,
+        lr_end=0.0,
+        num_cycles=1,
+    )
+    lrs = []
+    for _ in range(4):
+        lrs.append(scheduler.get_last_lr()[0])
+        step(optimizer, scheduler)
+    assert lrs == pytest.approx([LR / 2, LR, LR, LR / 2])
+
+
+@pytest.mark.parametrize(
     "steps_taken, expected_value", [(0, 0.0), (4, 2.0), (10, 5.0), (20, 5.0)]
 )
 def test_CoefficientScheduler_load_state_dict_restores_current_value(
