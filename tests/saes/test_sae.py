@@ -82,6 +82,7 @@ def test_TrainingSAEConfig_serializes_training_architecture_details():
         "k": 8,
         "rescale_acts_by_decoder_norm": False,
         "topk_threshold_lr": 0.03,
+        "use_per_latent_aux_loss": False,
         "matryoshka_widths": [32, 64, 128],
         "use_matryoshka_aux_loss": True,
     }

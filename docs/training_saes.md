@@ -122,6 +122,8 @@ The [BatchTopK](https://arxiv.org/abs/2412.06410) architecture is a more modern 
 
 Also worth noting is that `BatchTopK` SAEs will save as `JumpReLU` SAEs for use at inference. This is to avoid needing to provide a batch of inputs at inference time, allowing the SAE to work consistently on any batch size after training is complete.
 
+If many latents die or almost never fire, which is most common at low `k`, try setting `use_per_latent_aux_loss=True`. By default, the auxiliary loss that revives dead latents has up to `d_in / 2` of them reconstruct the error of every sample, which trains them to be dense. With this option, each dead latent only reconstructs the error on the samples it's most active on, so it's trained to be as sparse as an average latent. This option also works for MatryoshkaBatchTopK SAEs.
+
 ```python
 from sae_lens import LanguageModelSAERunnerConfig, LanguageModelSAETrainingRunner, BatchTopKTrainingSAEConfig
 

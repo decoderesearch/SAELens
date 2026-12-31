@@ -180,6 +180,7 @@ class TrainingSAEConfigDict(TypedDict, total=False):
     target_l0: float | None  # For JumpReLU
     pre_act_loss_coefficient: float | None  # For JumpReLU
     topk_threshold_lr: float  # For BatchTopK
+    use_per_latent_aux_loss: bool  # For BatchTopK
     jumprelu_sparsity_loss_mode: Literal["step", "tanh", "quadratic"]  # For JumpReLU
     jumprelu_tanh_scale: float  # For JumpReLU
     jumprelu_ste_to_input: bool  # For JumpReLU
@@ -666,6 +667,7 @@ def build_batchtopk_runner_cfg(
         "apply_b_dec_to_input": False,
         "k": 10,
         "topk_threshold_lr": 0.02,
+        "use_per_latent_aux_loss": False,
     }
     # Ensure activation_fn_kwargs has k if k is overridden
     temp_sae_overrides = {
