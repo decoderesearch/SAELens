@@ -6884,6 +6884,227 @@ gemma-scope-2-27b-pt-transcoders-all:
   - id: layer_9_width_262k_l0_small_affine
     path: transcoder_all/layer_9_width_262k_l0_small_affine
     l0: 14
+gemma-scope-2-27b-pt-transcoders:
+  conversion_func: gemma_3
+  model: google/gemma-3-27b-pt
+  repo_id: google/gemma-scope-2-27b-pt
+  saes:
+  - id: transcoder/layer_16_width_16k_l0_big
+    path: transcoder/layer_16_width_16k_l0_big
+    l0: 129
+  - id: transcoder/layer_16_width_16k_l0_big_affine
+    path: transcoder/layer_16_width_16k_l0_big_affine
+    l0: 129
+  - id: transcoder/layer_16_width_16k_l0_medium
+    path: transcoder/layer_16_width_16k_l0_medium
+    l0: 53
+  - id: transcoder/layer_16_width_16k_l0_medium_affine
+    path: transcoder/layer_16_width_16k_l0_medium_affine
+    l0: 53
+  - id: transcoder/layer_16_width_16k_l0_small
+    path: transcoder/layer_16_width_16k_l0_small
+    l0: 17
+  - id: transcoder/layer_16_width_16k_l0_small_affine
+    path: transcoder/layer_16_width_16k_l0_small_affine
+    l0: 17
+  - id: transcoder/layer_16_width_262k_l0_big
+    path: transcoder/layer_16_width_262k_l0_big
+    l0: 129
+  - id: transcoder/layer_16_width_262k_l0_big_affine
+    path: transcoder/layer_16_width_262k_l0_big_affine
+    l0: 129
+  - id: transcoder/layer_16_width_262k_l0_medium
+    path: transcoder/layer_16_width_262k_l0_medium
+    l0: 53
+  - id: transcoder/layer_16_width_262k_l0_medium_affine
+    path: transcoder/layer_16_width_262k_l0_medium_affine
+    l0: 53
+  - id: transcoder/layer_16_width_262k_l0_small
+    path: transcoder/layer_16_width_262k_l0_small
+    l0: 17
+  - id: transcoder/layer_16_width_262k_l0_small_affine
+    path: transcoder/layer_16_width_262k_l0_small_affine
+    l0: 17
+  - id: transcoder/layer_16_width_65k_l0_big
+    path: transcoder/layer_16_width_65k_l0_big
+    l0: 129
+  - id: transcoder/layer_16_width_65k_l0_big_affine
+    path: transcoder/layer_16_width_65k_l0_big_affine
+    l0: 129
+  - id: transcoder/layer_16_width_65k_l0_medium
+    path: transcoder/layer_16_width_65k_l0_medium
+    l0: 53
+  - id: transcoder/layer_16_width_65k_l0_medium_affine
+    path: transcoder/layer_16_width_65k_l0_medium_affine
+    l0: 53
+  - id: transcoder/layer_16_width_65k_l0_small
+    path: transcoder/layer_16_width_65k_l0_small
+    l0: 17
+  - id: transcoder/layer_16_width_65k_l0_small_affine
+    path: transcoder/layer_16_width_65k_l0_small_affine
+    l0: 17
+  - id: transcoder/layer_31_width_16k_l0_big
+    path: transcoder/layer_31_width_16k_l0_big
+    l0: 150
+  - id: transcoder/layer_31_width_16k_l0_big_affine
+    path: transcoder/layer_31_width_16k_l0_big_affine
+    l0: 150
+  - id: transcoder/layer_31_width_16k_l0_medium
+    path: transcoder/layer_31_width_16k_l0_medium
+    l0: 60
+  - id: transcoder/layer_31_width_16k_l0_medium_affine
+    path: transcoder/layer_31_width_16k_l0_medium_affine
+    l0: 60
+  - id: transcoder/layer_31_width_16k_l0_small
+    path: transcoder/layer_31_width_16k_l0_small
+    l0: 20
+  - id: transcoder/layer_31_width_16k_l0_small_affine
+    path: transcoder/layer_31_width_16k_l0_small_affine
+    l0: 20
+  - id: transcoder/layer_31_width_262k_l0_big
+    path: transcoder/layer_31_width_262k_l0_big
+    l0: 150
+  - id: transcoder/layer_31_width_262k_l0_big_affine
+    path: transcoder/layer_31_width_262k_l0_big_affine
+    l0: 150
+  - id: transcoder/layer_31_width_262k_l0_medium
+    path: transcoder/layer_31_width_262k_l0_medium
+    l0: 60
+  - id: transcoder/layer_31_width_262k_l0_medium_affine
+    path: transcoder/layer_31_width_262k_l0_medium_affine
+    l0: 60
+  - id: transcoder/layer_31_width_262k_l0_small
+    path: transcoder/layer_31_width_262k_l0_small
+    l0: 20
+  - id: transcoder/layer_31_width_262k_l0_small_affine
+    path: transcoder/layer_31_width_262k_l0_small_affine
+    l0: 20
+  - id: transcoder/layer_31_width_65k_l0_big
+    path: transcoder/layer_31_width_65k_l0_big
+    l0: 150
+  - id: transcoder/layer_31_width_65k_l0_big_affine
+    path: transcoder/layer_31_width_65k_l0_big_affine
+    l0: 150
+  - id: transcoder/layer_31_width_65k_l0_medium
+    path: transcoder/layer_31_width_65k_l0_medium
+    l0: 60
+  - id: transcoder/layer_31_width_65k_l0_medium_affine
+    path: transcoder/layer_31_width_65k_l0_medium_affine
+    l0: 60
+  - id: transcoder/layer_31_width_65k_l0_small
+    path: transcoder/layer_31_width_65k_l0_small
+    l0: 20
+  - id: transcoder/layer_31_width_65k_l0_small_affine
+    path: transcoder/layer_31_width_65k_l0_small_affine
+    l0: 20
+  - id: transcoder/layer_40_width_16k_l0_big
+    path: transcoder/layer_40_width_16k_l0_big
+    l0: 150
+  - id: transcoder/layer_40_width_16k_l0_big_affine
+    path: transcoder/layer_40_width_16k_l0_big_affine
+    l0: 150
+  - id: transcoder/layer_40_width_16k_l0_medium
+    path: transcoder/layer_40_width_16k_l0_medium
+    l0: 60
+  - id: transcoder/layer_40_width_16k_l0_medium_affine
+    path: transcoder/layer_40_width_16k_l0_medium_affine
+    l0: 60
+  - id: transcoder/layer_40_width_16k_l0_small
+    path: transcoder/layer_40_width_16k_l0_small
+    l0: 20
+  - id: transcoder/layer_40_width_16k_l0_small_affine
+    path: transcoder/layer_40_width_16k_l0_small_affine
+    l0: 20
+  - id: transcoder/layer_40_width_262k_l0_big
+    path: transcoder/layer_40_width_262k_l0_big
+    l0: 150
+  - id: transcoder/layer_40_width_262k_l0_big_affine
+    path: transcoder/layer_40_width_262k_l0_big_affine
+    l0: 150
+  - id: transcoder/layer_40_width_262k_l0_medium
+    path: transcoder/layer_40_width_262k_l0_medium
+    l0: 60
+  - id: transcoder/layer_40_width_262k_l0_medium_affine
+    path: transcoder/layer_40_width_262k_l0_medium_affine
+    l0: 60
+  - id: transcoder/layer_40_width_262k_l0_small
+    path: transcoder/layer_40_width_262k_l0_small
+    l0: 20
+  - id: transcoder/layer_40_width_262k_l0_small_affine
+    path: transcoder/layer_40_width_262k_l0_small_affine
+    l0: 20
+  - id: transcoder/layer_40_width_65k_l0_big
+    path: transcoder/layer_40_width_65k_l0_big
+    l0: 150
+  - id: transcoder/layer_40_width_65k_l0_big_affine
+    path: transcoder/layer_40_width_65k_l0_big_affine
+    l0: 150
+  - id: transcoder/layer_40_width_65k_l0_medium
+    path: transcoder/layer_40_width_65k_l0_medium
+    l0: 60
+  - id: transcoder/layer_40_width_65k_l0_medium_affine
+    path: transcoder/layer_40_width_65k_l0_medium_affine
+    l0: 60
+  - id: transcoder/layer_40_width_65k_l0_small
+    path: transcoder/layer_40_width_65k_l0_small
+    l0: 20
+  - id: transcoder/layer_40_width_65k_l0_small_affine
+    path: transcoder/layer_40_width_65k_l0_small_affine
+    l0: 20
+  - id: transcoder/layer_53_width_16k_l0_big
+    path: transcoder/layer_53_width_16k_l0_big
+    l0: 150
+  - id: transcoder/layer_53_width_16k_l0_big_affine
+    path: transcoder/layer_53_width_16k_l0_big_affine
+    l0: 150
+  - id: transcoder/layer_53_width_16k_l0_medium
+    path: transcoder/layer_53_width_16k_l0_medium
+    l0: 60
+  - id: transcoder/layer_53_width_16k_l0_medium_affine
+    path: transcoder/layer_53_width_16k_l0_medium_affine
+    l0: 60
+  - id: transcoder/layer_53_width_16k_l0_small
+    path: transcoder/layer_53_width_16k_l0_small
+    l0: 20
+  - id: transcoder/layer_53_width_16k_l0_small_affine
+    path: transcoder/layer_53_width_16k_l0_small_affine
+    l0: 20
+  - id: transcoder/layer_53_width_262k_l0_big
+    path: transcoder/layer_53_width_262k_l0_big
+    l0: 150
+  - id: transcoder/layer_53_width_262k_l0_big_affine
+    path: transcoder/layer_53_width_262k_l0_big_affine
+    l0: 150
+  - id: transcoder/layer_53_width_262k_l0_medium
+    path: transcoder/layer_53_width_262k_l0_medium
+    l0: 60
+  - id: transcoder/layer_53_width_262k_l0_medium_affine
+    path: transcoder/layer_53_width_262k_l0_medium_affine
+    l0: 60
+  - id: transcoder/layer_53_width_262k_l0_small
+    path: transcoder/layer_53_width_262k_l0_small
+    l0: 20
+  - id: transcoder/layer_53_width_262k_l0_small_affine
+    path: transcoder/layer_53_width_262k_l0_small_affine
+    l0: 20
+  - id: transcoder/layer_53_width_65k_l0_big
+    path: transcoder/layer_53_width_65k_l0_big
+    l0: 150
+  - id: transcoder/layer_53_width_65k_l0_big_affine
+    path: transcoder/layer_53_width_65k_l0_big_affine
+    l0: 150
+  - id: transcoder/layer_53_width_65k_l0_medium
+    path: transcoder/layer_53_width_65k_l0_medium
+    l0: 60
+  - id: transcoder/layer_53_width_65k_l0_medium_affine
+    path: transcoder/layer_53_width_65k_l0_medium_affine
+    l0: 60
+  - id: transcoder/layer_53_width_65k_l0_small
+    path: transcoder/layer_53_width_65k_l0_small
+    l0: 20
+  - id: transcoder/layer_53_width_65k_l0_small_affine
+    path: transcoder/layer_53_width_65k_l0_small_affine
+    l0: 20
 gemma-scope-2-27b-pt-res-all:
   conversion_func: gemma_3
   model: google/gemma-3-27b-pt
@@ -7793,6 +8014,1730 @@ gemma-scope-2-27b-pt-res:
     l0: 60
   - id: layer_53_width_65k_l0_small
     path: resid_post/layer_53_width_65k_l0_small
+    l0: 20
+gemma-scope-2-27b-pt-mlp-all:
+  conversion_func: gemma_3
+  model: google/gemma-3-27b-pt
+  repo_id: google/gemma-scope-2-27b-pt
+  saes:
+  - id: layer_0_width_16k_l0_big
+    path: mlp_out_all/layer_0_width_16k_l0_big
+    l0: 60
+  - id: layer_0_width_16k_l0_small
+    path: mlp_out_all/layer_0_width_16k_l0_small
+    l0: 10
+  - id: layer_0_width_262k_l0_big
+    path: mlp_out_all/layer_0_width_262k_l0_big
+    l0: 60
+  - id: layer_0_width_262k_l0_small
+    path: mlp_out_all/layer_0_width_262k_l0_small
+    l0: 10
+  - id: layer_10_width_16k_l0_big
+    path: mlp_out_all/layer_10_width_16k_l0_big
+    l0: 89
+  - id: layer_10_width_16k_l0_small
+    path: mlp_out_all/layer_10_width_16k_l0_small
+    l0: 14
+  - id: layer_10_width_262k_l0_big
+    path: mlp_out_all/layer_10_width_262k_l0_big
+    l0: 89
+  - id: layer_10_width_262k_l0_small
+    path: mlp_out_all/layer_10_width_262k_l0_small
+    l0: 14
+  - id: layer_11_width_16k_l0_big
+    path: mlp_out_all/layer_11_width_16k_l0_big
+    l0: 91
+  - id: layer_11_width_16k_l0_small
+    path: mlp_out_all/layer_11_width_16k_l0_small
+    l0: 15
+  - id: layer_11_width_262k_l0_big
+    path: mlp_out_all/layer_11_width_262k_l0_big
+    l0: 91
+  - id: layer_11_width_262k_l0_small
+    path: mlp_out_all/layer_11_width_262k_l0_small
+    l0: 15
+  - id: layer_12_width_16k_l0_big
+    path: mlp_out_all/layer_12_width_16k_l0_big
+    l0: 94
+  - id: layer_12_width_16k_l0_small
+    path: mlp_out_all/layer_12_width_16k_l0_small
+    l0: 15
+  - id: layer_12_width_262k_l0_big
+    path: mlp_out_all/layer_12_width_262k_l0_big
+    l0: 94
+  - id: layer_12_width_262k_l0_small
+    path: mlp_out_all/layer_12_width_262k_l0_small
+    l0: 15
+  - id: layer_13_width_16k_l0_big
+    path: mlp_out_all/layer_13_width_16k_l0_big
+    l0: 97
+  - id: layer_13_width_16k_l0_small
+    path: mlp_out_all/layer_13_width_16k_l0_small
+    l0: 16
+  - id: layer_13_width_262k_l0_big
+    path: mlp_out_all/layer_13_width_262k_l0_big
+    l0: 97
+  - id: layer_13_width_262k_l0_small
+    path: mlp_out_all/layer_13_width_262k_l0_small
+    l0: 16
+  - id: layer_14_width_16k_l0_big
+    path: mlp_out_all/layer_14_width_16k_l0_big
+    l0: 100
+  - id: layer_14_width_16k_l0_small
+    path: mlp_out_all/layer_14_width_16k_l0_small
+    l0: 16
+  - id: layer_14_width_262k_l0_big
+    path: mlp_out_all/layer_14_width_262k_l0_big
+    l0: 100
+  - id: layer_14_width_262k_l0_small
+    path: mlp_out_all/layer_14_width_262k_l0_small
+    l0: 16
+  - id: layer_15_width_16k_l0_big
+    path: mlp_out_all/layer_15_width_16k_l0_big
+    l0: 103
+  - id: layer_15_width_16k_l0_small
+    path: mlp_out_all/layer_15_width_16k_l0_small
+    l0: 17
+  - id: layer_15_width_262k_l0_big
+    path: mlp_out_all/layer_15_width_262k_l0_big
+    l0: 103
+  - id: layer_15_width_262k_l0_small
+    path: mlp_out_all/layer_15_width_262k_l0_small
+    l0: 17
+  - id: layer_16_width_16k_l0_big
+    path: mlp_out_all/layer_16_width_16k_l0_big
+    l0: 106
+  - id: layer_16_width_16k_l0_small
+    path: mlp_out_all/layer_16_width_16k_l0_small
+    l0: 17
+  - id: layer_16_width_262k_l0_big
+    path: mlp_out_all/layer_16_width_262k_l0_big
+    l0: 106
+  - id: layer_16_width_262k_l0_small
+    path: mlp_out_all/layer_16_width_262k_l0_small
+    l0: 17
+  - id: layer_17_width_16k_l0_big
+    path: mlp_out_all/layer_17_width_16k_l0_big
+    l0: 109
+  - id: layer_17_width_16k_l0_small
+    path: mlp_out_all/layer_17_width_16k_l0_small
+    l0: 18
+  - id: layer_17_width_262k_l0_big
+    path: mlp_out_all/layer_17_width_262k_l0_big
+    l0: 109
+  - id: layer_17_width_262k_l0_small
+    path: mlp_out_all/layer_17_width_262k_l0_small
+    l0: 18
+  - id: layer_18_width_16k_l0_big
+    path: mlp_out_all/layer_18_width_16k_l0_big
+    l0: 112
+  - id: layer_18_width_16k_l0_small
+    path: mlp_out_all/layer_18_width_16k_l0_small
+    l0: 18
+  - id: layer_18_width_262k_l0_big
+    path: mlp_out_all/layer_18_width_262k_l0_big
+    l0: 112
+  - id: layer_18_width_262k_l0_small
+    path: mlp_out_all/layer_18_width_262k_l0_small
+    l0: 18
+  - id: layer_19_width_16k_l0_big
+    path: mlp_out_all/layer_19_width_16k_l0_big
+    l0: 115
+  - id: layer_19_width_16k_l0_small
+    path: mlp_out_all/layer_19_width_16k_l0_small
+    l0: 19
+  - id: layer_19_width_262k_l0_big
+    path: mlp_out_all/layer_19_width_262k_l0_big
+    l0: 115
+  - id: layer_19_width_262k_l0_small
+    path: mlp_out_all/layer_19_width_262k_l0_small
+    l0: 19
+  - id: layer_1_width_16k_l0_big
+    path: mlp_out_all/layer_1_width_16k_l0_big
+    l0: 62
+  - id: layer_1_width_16k_l0_small
+    path: mlp_out_all/layer_1_width_16k_l0_small
+    l0: 10
+  - id: layer_1_width_262k_l0_big
+    path: mlp_out_all/layer_1_width_262k_l0_big
+    l0: 62
+  - id: layer_1_width_262k_l0_small
+    path: mlp_out_all/layer_1_width_262k_l0_small
+    l0: 10
+  - id: layer_20_width_16k_l0_big
+    path: mlp_out_all/layer_20_width_16k_l0_big
+    l0: 118
+  - id: layer_20_width_16k_l0_small
+    path: mlp_out_all/layer_20_width_16k_l0_small
+    l0: 19
+  - id: layer_20_width_262k_l0_big
+    path: mlp_out_all/layer_20_width_262k_l0_big
+    l0: 118
+  - id: layer_20_width_262k_l0_small
+    path: mlp_out_all/layer_20_width_262k_l0_small
+    l0: 19
+  - id: layer_21_width_16k_l0_big
+    path: mlp_out_all/layer_21_width_16k_l0_big
+    l0: 120
+  - id: layer_21_width_16k_l0_small
+    path: mlp_out_all/layer_21_width_16k_l0_small
+    l0: 20
+  - id: layer_21_width_262k_l0_big
+    path: mlp_out_all/layer_21_width_262k_l0_big
+    l0: 120
+  - id: layer_21_width_262k_l0_small
+    path: mlp_out_all/layer_21_width_262k_l0_small
+    l0: 20
+  - id: layer_22_width_16k_l0_big
+    path: mlp_out_all/layer_22_width_16k_l0_big
+    l0: 120
+  - id: layer_22_width_16k_l0_small
+    path: mlp_out_all/layer_22_width_16k_l0_small
+    l0: 20
+  - id: layer_22_width_262k_l0_big
+    path: mlp_out_all/layer_22_width_262k_l0_big
+    l0: 120
+  - id: layer_22_width_262k_l0_small
+    path: mlp_out_all/layer_22_width_262k_l0_small
+    l0: 20
+  - id: layer_23_width_16k_l0_big
+    path: mlp_out_all/layer_23_width_16k_l0_big
+    l0: 120
+  - id: layer_23_width_16k_l0_small
+    path: mlp_out_all/layer_23_width_16k_l0_small
+    l0: 20
+  - id: layer_23_width_262k_l0_big
+    path: mlp_out_all/layer_23_width_262k_l0_big
+    l0: 120
+  - id: layer_23_width_262k_l0_small
+    path: mlp_out_all/layer_23_width_262k_l0_small
+    l0: 20
+  - id: layer_24_width_16k_l0_big
+    path: mlp_out_all/layer_24_width_16k_l0_big
+    l0: 120
+  - id: layer_24_width_16k_l0_small
+    path: mlp_out_all/layer_24_width_16k_l0_small
+    l0: 20
+  - id: layer_24_width_262k_l0_big
+    path: mlp_out_all/layer_24_width_262k_l0_big
+    l0: 120
+  - id: layer_24_width_262k_l0_small
+    path: mlp_out_all/layer_24_width_262k_l0_small
+    l0: 20
+  - id: layer_25_width_16k_l0_big
+    path: mlp_out_all/layer_25_width_16k_l0_big
+    l0: 120
+  - id: layer_25_width_16k_l0_small
+    path: mlp_out_all/layer_25_width_16k_l0_small
+    l0: 20
+  - id: layer_25_width_262k_l0_big
+    path: mlp_out_all/layer_25_width_262k_l0_big
+    l0: 120
+  - id: layer_25_width_262k_l0_small
+    path: mlp_out_all/layer_25_width_262k_l0_small
+    l0: 20
+  - id: layer_26_width_16k_l0_big
+    path: mlp_out_all/layer_26_width_16k_l0_big
+    l0: 120
+  - id: layer_26_width_16k_l0_small
+    path: mlp_out_all/layer_26_width_16k_l0_small
+    l0: 20
+  - id: layer_26_width_262k_l0_big
+    path: mlp_out_all/layer_26_width_262k_l0_big
+    l0: 120
+  - id: layer_26_width_262k_l0_small
+    path: mlp_out_all/layer_26_width_262k_l0_small
+    l0: 20
+  - id: layer_27_width_16k_l0_big
+    path: mlp_out_all/layer_27_width_16k_l0_big
+    l0: 120
+  - id: layer_27_width_16k_l0_small
+    path: mlp_out_all/layer_27_width_16k_l0_small
+    l0: 20
+  - id: layer_27_width_262k_l0_big
+    path: mlp_out_all/layer_27_width_262k_l0_big
+    l0: 120
+  - id: layer_27_width_262k_l0_small
+    path: mlp_out_all/layer_27_width_262k_l0_small
+    l0: 20
+  - id: layer_28_width_16k_l0_big
+    path: mlp_out_all/layer_28_width_16k_l0_big
+    l0: 120
+  - id: layer_28_width_16k_l0_small
+    path: mlp_out_all/layer_28_width_16k_l0_small
+    l0: 20
+  - id: layer_28_width_262k_l0_big
+    path: mlp_out_all/layer_28_width_262k_l0_big
+    l0: 120
+  - id: layer_28_width_262k_l0_small
+    path: mlp_out_all/layer_28_width_262k_l0_small
+    l0: 20
+  - id: layer_29_width_16k_l0_big
+    path: mlp_out_all/layer_29_width_16k_l0_big
+    l0: 120
+  - id: layer_29_width_16k_l0_small
+    path: mlp_out_all/layer_29_width_16k_l0_small
+    l0: 20
+  - id: layer_29_width_262k_l0_big
+    path: mlp_out_all/layer_29_width_262k_l0_big
+    l0: 120
+  - id: layer_29_width_262k_l0_small
+    path: mlp_out_all/layer_29_width_262k_l0_small
+    l0: 20
+  - id: layer_2_width_16k_l0_big
+    path: mlp_out_all/layer_2_width_16k_l0_big
+    l0: 65
+  - id: layer_2_width_16k_l0_small
+    path: mlp_out_all/layer_2_width_16k_l0_small
+    l0: 10
+  - id: layer_2_width_262k_l0_big
+    path: mlp_out_all/layer_2_width_262k_l0_big
+    l0: 65
+  - id: layer_2_width_262k_l0_small
+    path: mlp_out_all/layer_2_width_262k_l0_small
+    l0: 10
+  - id: layer_30_width_16k_l0_big
+    path: mlp_out_all/layer_30_width_16k_l0_big
+    l0: 120
+  - id: layer_30_width_16k_l0_small
+    path: mlp_out_all/layer_30_width_16k_l0_small
+    l0: 20
+  - id: layer_30_width_262k_l0_big
+    path: mlp_out_all/layer_30_width_262k_l0_big
+    l0: 120
+  - id: layer_30_width_262k_l0_small
+    path: mlp_out_all/layer_30_width_262k_l0_small
+    l0: 20
+  - id: layer_31_width_16k_l0_big
+    path: mlp_out_all/layer_31_width_16k_l0_big
+    l0: 120
+  - id: layer_31_width_16k_l0_small
+    path: mlp_out_all/layer_31_width_16k_l0_small
+    l0: 20
+  - id: layer_31_width_262k_l0_big
+    path: mlp_out_all/layer_31_width_262k_l0_big
+    l0: 120
+  - id: layer_31_width_262k_l0_small
+    path: mlp_out_all/layer_31_width_262k_l0_small
+    l0: 20
+  - id: layer_32_width_16k_l0_big
+    path: mlp_out_all/layer_32_width_16k_l0_big
+    l0: 120
+  - id: layer_32_width_16k_l0_small
+    path: mlp_out_all/layer_32_width_16k_l0_small
+    l0: 20
+  - id: layer_32_width_262k_l0_big
+    path: mlp_out_all/layer_32_width_262k_l0_big
+    l0: 120
+  - id: layer_32_width_262k_l0_small
+    path: mlp_out_all/layer_32_width_262k_l0_small
+    l0: 20
+  - id: layer_33_width_16k_l0_big
+    path: mlp_out_all/layer_33_width_16k_l0_big
+    l0: 120
+  - id: layer_33_width_16k_l0_small
+    path: mlp_out_all/layer_33_width_16k_l0_small
+    l0: 20
+  - id: layer_33_width_262k_l0_big
+    path: mlp_out_all/layer_33_width_262k_l0_big
+    l0: 120
+  - id: layer_33_width_262k_l0_small
+    path: mlp_out_all/layer_33_width_262k_l0_small
+    l0: 20
+  - id: layer_34_width_16k_l0_big
+    path: mlp_out_all/layer_34_width_16k_l0_big
+    l0: 120
+  - id: layer_34_width_16k_l0_small
+    path: mlp_out_all/layer_34_width_16k_l0_small
+    l0: 20
+  - id: layer_34_width_262k_l0_big
+    path: mlp_out_all/layer_34_width_262k_l0_big
+    l0: 120
+  - id: layer_34_width_262k_l0_small
+    path: mlp_out_all/layer_34_width_262k_l0_small
+    l0: 20
+  - id: layer_35_width_16k_l0_big
+    path: mlp_out_all/layer_35_width_16k_l0_big
+    l0: 120
+  - id: layer_35_width_16k_l0_small
+    path: mlp_out_all/layer_35_width_16k_l0_small
+    l0: 20
+  - id: layer_35_width_262k_l0_big
+    path: mlp_out_all/layer_35_width_262k_l0_big
+    l0: 120
+  - id: layer_35_width_262k_l0_small
+    path: mlp_out_all/layer_35_width_262k_l0_small
+    l0: 20
+  - id: layer_36_width_16k_l0_big
+    path: mlp_out_all/layer_36_width_16k_l0_big
+    l0: 120
+  - id: layer_36_width_16k_l0_small
+    path: mlp_out_all/layer_36_width_16k_l0_small
+    l0: 20
+  - id: layer_36_width_262k_l0_big
+    path: mlp_out_all/layer_36_width_262k_l0_big
+    l0: 120
+  - id: layer_36_width_262k_l0_small
+    path: mlp_out_all/layer_36_width_262k_l0_small
+    l0: 20
+  - id: layer_37_width_16k_l0_big
+    path: mlp_out_all/layer_37_width_16k_l0_big
+    l0: 120
+  - id: layer_37_width_16k_l0_small
+    path: mlp_out_all/layer_37_width_16k_l0_small
+    l0: 20
+  - id: layer_37_width_262k_l0_big
+    path: mlp_out_all/layer_37_width_262k_l0_big
+    l0: 120
+  - id: layer_37_width_262k_l0_small
+    path: mlp_out_all/layer_37_width_262k_l0_small
+    l0: 20
+  - id: layer_38_width_16k_l0_big
+    path: mlp_out_all/layer_38_width_16k_l0_big
+    l0: 120
+  - id: layer_38_width_16k_l0_small
+    path: mlp_out_all/layer_38_width_16k_l0_small
+    l0: 20
+  - id: layer_38_width_262k_l0_big
+    path: mlp_out_all/layer_38_width_262k_l0_big
+    l0: 120
+  - id: layer_38_width_262k_l0_small
+    path: mlp_out_all/layer_38_width_262k_l0_small
+    l0: 20
+  - id: layer_39_width_16k_l0_big
+    path: mlp_out_all/layer_39_width_16k_l0_big
+    l0: 120
+  - id: layer_39_width_16k_l0_small
+    path: mlp_out_all/layer_39_width_16k_l0_small
+    l0: 20
+  - id: layer_39_width_262k_l0_big
+    path: mlp_out_all/layer_39_width_262k_l0_big
+    l0: 120
+  - id: layer_39_width_262k_l0_small
+    path: mlp_out_all/layer_39_width_262k_l0_small
+    l0: 20
+  - id: layer_3_width_16k_l0_big
+    path: mlp_out_all/layer_3_width_16k_l0_big
+    l0: 68
+  - id: layer_3_width_16k_l0_small
+    path: mlp_out_all/layer_3_width_16k_l0_small
+    l0: 11
+  - id: layer_3_width_262k_l0_big
+    path: mlp_out_all/layer_3_width_262k_l0_big
+    l0: 68
+  - id: layer_3_width_262k_l0_small
+    path: mlp_out_all/layer_3_width_262k_l0_small
+    l0: 11
+  - id: layer_40_width_16k_l0_big
+    path: mlp_out_all/layer_40_width_16k_l0_big
+    l0: 120
+  - id: layer_40_width_16k_l0_small
+    path: mlp_out_all/layer_40_width_16k_l0_small
+    l0: 20
+  - id: layer_40_width_262k_l0_big
+    path: mlp_out_all/layer_40_width_262k_l0_big
+    l0: 120
+  - id: layer_40_width_262k_l0_small
+    path: mlp_out_all/layer_40_width_262k_l0_small
+    l0: 20
+  - id: layer_41_width_16k_l0_big
+    path: mlp_out_all/layer_41_width_16k_l0_big
+    l0: 120
+  - id: layer_41_width_16k_l0_small
+    path: mlp_out_all/layer_41_width_16k_l0_small
+    l0: 20
+  - id: layer_41_width_262k_l0_big
+    path: mlp_out_all/layer_41_width_262k_l0_big
+    l0: 120
+  - id: layer_41_width_262k_l0_small
+    path: mlp_out_all/layer_41_width_262k_l0_small
+    l0: 20
+  - id: layer_42_width_16k_l0_big
+    path: mlp_out_all/layer_42_width_16k_l0_big
+    l0: 120
+  - id: layer_42_width_16k_l0_small
+    path: mlp_out_all/layer_42_width_16k_l0_small
+    l0: 20
+  - id: layer_42_width_262k_l0_big
+    path: mlp_out_all/layer_42_width_262k_l0_big
+    l0: 120
+  - id: layer_42_width_262k_l0_small
+    path: mlp_out_all/layer_42_width_262k_l0_small
+    l0: 20
+  - id: layer_43_width_16k_l0_big
+    path: mlp_out_all/layer_43_width_16k_l0_big
+    l0: 120
+  - id: layer_43_width_16k_l0_small
+    path: mlp_out_all/layer_43_width_16k_l0_small
+    l0: 20
+  - id: layer_43_width_262k_l0_big
+    path: mlp_out_all/layer_43_width_262k_l0_big
+    l0: 120
+  - id: layer_43_width_262k_l0_small
+    path: mlp_out_all/layer_43_width_262k_l0_small
+    l0: 20
+  - id: layer_44_width_16k_l0_big
+    path: mlp_out_all/layer_44_width_16k_l0_big
+    l0: 120
+  - id: layer_44_width_16k_l0_small
+    path: mlp_out_all/layer_44_width_16k_l0_small
+    l0: 20
+  - id: layer_44_width_262k_l0_big
+    path: mlp_out_all/layer_44_width_262k_l0_big
+    l0: 120
+  - id: layer_44_width_262k_l0_small
+    path: mlp_out_all/layer_44_width_262k_l0_small
+    l0: 20
+  - id: layer_45_width_16k_l0_big
+    path: mlp_out_all/layer_45_width_16k_l0_big
+    l0: 120
+  - id: layer_45_width_16k_l0_small
+    path: mlp_out_all/layer_45_width_16k_l0_small
+    l0: 20
+  - id: layer_45_width_262k_l0_big
+    path: mlp_out_all/layer_45_width_262k_l0_big
+    l0: 120
+  - id: layer_45_width_262k_l0_small
+    path: mlp_out_all/layer_45_width_262k_l0_small
+    l0: 20
+  - id: layer_46_width_16k_l0_big
+    path: mlp_out_all/layer_46_width_16k_l0_big
+    l0: 120
+  - id: layer_46_width_16k_l0_small
+    path: mlp_out_all/layer_46_width_16k_l0_small
+    l0: 20
+  - id: layer_46_width_262k_l0_big
+    path: mlp_out_all/layer_46_width_262k_l0_big
+    l0: 120
+  - id: layer_46_width_262k_l0_small
+    path: mlp_out_all/layer_46_width_262k_l0_small
+    l0: 20
+  - id: layer_47_width_16k_l0_big
+    path: mlp_out_all/layer_47_width_16k_l0_big
+    l0: 120
+  - id: layer_47_width_16k_l0_small
+    path: mlp_out_all/layer_47_width_16k_l0_small
+    l0: 20
+  - id: layer_47_width_262k_l0_big
+    path: mlp_out_all/layer_47_width_262k_l0_big
+    l0: 120
+  - id: layer_47_width_262k_l0_small
+    path: mlp_out_all/layer_47_width_262k_l0_small
+    l0: 20
+  - id: layer_48_width_16k_l0_big
+    path: mlp_out_all/layer_48_width_16k_l0_big
+    l0: 120
+  - id: layer_48_width_16k_l0_small
+    path: mlp_out_all/layer_48_width_16k_l0_small
+    l0: 20
+  - id: layer_48_width_262k_l0_big
+    path: mlp_out_all/layer_48_width_262k_l0_big
+    l0: 120
+  - id: layer_48_width_262k_l0_small
+    path: mlp_out_all/layer_48_width_262k_l0_small
+    l0: 20
+  - id: layer_49_width_16k_l0_big
+    path: mlp_out_all/layer_49_width_16k_l0_big
+    l0: 120
+  - id: layer_49_width_16k_l0_small
+    path: mlp_out_all/layer_49_width_16k_l0_small
+    l0: 20
+  - id: layer_49_width_262k_l0_big
+    path: mlp_out_all/layer_49_width_262k_l0_big
+    l0: 120
+  - id: layer_49_width_262k_l0_small
+    path: mlp_out_all/layer_49_width_262k_l0_small
+    l0: 20
+  - id: layer_4_width_16k_l0_big
+    path: mlp_out_all/layer_4_width_16k_l0_big
+    l0: 71
+  - id: layer_4_width_16k_l0_small
+    path: mlp_out_all/layer_4_width_16k_l0_small
+    l0: 11
+  - id: layer_4_width_262k_l0_big
+    path: mlp_out_all/layer_4_width_262k_l0_big
+    l0: 71
+  - id: layer_4_width_262k_l0_small
+    path: mlp_out_all/layer_4_width_262k_l0_small
+    l0: 11
+  - id: layer_50_width_16k_l0_big
+    path: mlp_out_all/layer_50_width_16k_l0_big
+    l0: 120
+  - id: layer_50_width_16k_l0_small
+    path: mlp_out_all/layer_50_width_16k_l0_small
+    l0: 20
+  - id: layer_50_width_262k_l0_big
+    path: mlp_out_all/layer_50_width_262k_l0_big
+    l0: 120
+  - id: layer_50_width_262k_l0_small
+    path: mlp_out_all/layer_50_width_262k_l0_small
+    l0: 20
+  - id: layer_51_width_16k_l0_big
+    path: mlp_out_all/layer_51_width_16k_l0_big
+    l0: 120
+  - id: layer_51_width_16k_l0_small
+    path: mlp_out_all/layer_51_width_16k_l0_small
+    l0: 20
+  - id: layer_51_width_262k_l0_big
+    path: mlp_out_all/layer_51_width_262k_l0_big
+    l0: 120
+  - id: layer_51_width_262k_l0_small
+    path: mlp_out_all/layer_51_width_262k_l0_small
+    l0: 20
+  - id: layer_52_width_16k_l0_big
+    path: mlp_out_all/layer_52_width_16k_l0_big
+    l0: 120
+  - id: layer_52_width_16k_l0_small
+    path: mlp_out_all/layer_52_width_16k_l0_small
+    l0: 20
+  - id: layer_52_width_262k_l0_big
+    path: mlp_out_all/layer_52_width_262k_l0_big
+    l0: 120
+  - id: layer_52_width_262k_l0_small
+    path: mlp_out_all/layer_52_width_262k_l0_small
+    l0: 20
+  - id: layer_53_width_16k_l0_big
+    path: mlp_out_all/layer_53_width_16k_l0_big
+    l0: 120
+  - id: layer_53_width_16k_l0_small
+    path: mlp_out_all/layer_53_width_16k_l0_small
+    l0: 20
+  - id: layer_53_width_262k_l0_big
+    path: mlp_out_all/layer_53_width_262k_l0_big
+    l0: 120
+  - id: layer_53_width_262k_l0_small
+    path: mlp_out_all/layer_53_width_262k_l0_small
+    l0: 20
+  - id: layer_54_width_16k_l0_big
+    path: mlp_out_all/layer_54_width_16k_l0_big
+    l0: 120
+  - id: layer_54_width_16k_l0_small
+    path: mlp_out_all/layer_54_width_16k_l0_small
+    l0: 20
+  - id: layer_54_width_262k_l0_big
+    path: mlp_out_all/layer_54_width_262k_l0_big
+    l0: 120
+  - id: layer_54_width_262k_l0_small
+    path: mlp_out_all/layer_54_width_262k_l0_small
+    l0: 20
+  - id: layer_55_width_16k_l0_big
+    path: mlp_out_all/layer_55_width_16k_l0_big
+    l0: 120
+  - id: layer_55_width_16k_l0_small
+    path: mlp_out_all/layer_55_width_16k_l0_small
+    l0: 20
+  - id: layer_55_width_262k_l0_big
+    path: mlp_out_all/layer_55_width_262k_l0_big
+    l0: 120
+  - id: layer_55_width_262k_l0_small
+    path: mlp_out_all/layer_55_width_262k_l0_small
+    l0: 20
+  - id: layer_56_width_16k_l0_big
+    path: mlp_out_all/layer_56_width_16k_l0_big
+    l0: 120
+  - id: layer_56_width_16k_l0_small
+    path: mlp_out_all/layer_56_width_16k_l0_small
+    l0: 20
+  - id: layer_56_width_262k_l0_big
+    path: mlp_out_all/layer_56_width_262k_l0_big
+    l0: 120
+  - id: layer_56_width_262k_l0_small
+    path: mlp_out_all/layer_56_width_262k_l0_small
+    l0: 20
+  - id: layer_57_width_16k_l0_big
+    path: mlp_out_all/layer_57_width_16k_l0_big
+    l0: 120
+  - id: layer_57_width_16k_l0_small
+    path: mlp_out_all/layer_57_width_16k_l0_small
+    l0: 20
+  - id: layer_57_width_262k_l0_big
+    path: mlp_out_all/layer_57_width_262k_l0_big
+    l0: 120
+  - id: layer_57_width_262k_l0_small
+    path: mlp_out_all/layer_57_width_262k_l0_small
+    l0: 20
+  - id: layer_58_width_16k_l0_big
+    path: mlp_out_all/layer_58_width_16k_l0_big
+    l0: 120
+  - id: layer_58_width_16k_l0_small
+    path: mlp_out_all/layer_58_width_16k_l0_small
+    l0: 20
+  - id: layer_58_width_262k_l0_big
+    path: mlp_out_all/layer_58_width_262k_l0_big
+    l0: 120
+  - id: layer_58_width_262k_l0_small
+    path: mlp_out_all/layer_58_width_262k_l0_small
+    l0: 20
+  - id: layer_59_width_16k_l0_big
+    path: mlp_out_all/layer_59_width_16k_l0_big
+    l0: 120
+  - id: layer_59_width_16k_l0_small
+    path: mlp_out_all/layer_59_width_16k_l0_small
+    l0: 20
+  - id: layer_59_width_262k_l0_big
+    path: mlp_out_all/layer_59_width_262k_l0_big
+    l0: 120
+  - id: layer_59_width_262k_l0_small
+    path: mlp_out_all/layer_59_width_262k_l0_small
+    l0: 20
+  - id: layer_5_width_16k_l0_big
+    path: mlp_out_all/layer_5_width_16k_l0_big
+    l0: 74
+  - id: layer_5_width_16k_l0_small
+    path: mlp_out_all/layer_5_width_16k_l0_small
+    l0: 12
+  - id: layer_5_width_262k_l0_big
+    path: mlp_out_all/layer_5_width_262k_l0_big
+    l0: 74
+  - id: layer_5_width_262k_l0_small
+    path: mlp_out_all/layer_5_width_262k_l0_small
+    l0: 12
+  - id: layer_60_width_16k_l0_big
+    path: mlp_out_all/layer_60_width_16k_l0_big
+    l0: 120
+  - id: layer_60_width_16k_l0_small
+    path: mlp_out_all/layer_60_width_16k_l0_small
+    l0: 20
+  - id: layer_60_width_262k_l0_big
+    path: mlp_out_all/layer_60_width_262k_l0_big
+    l0: 120
+  - id: layer_60_width_262k_l0_small
+    path: mlp_out_all/layer_60_width_262k_l0_small
+    l0: 20
+  - id: layer_61_width_16k_l0_big
+    path: mlp_out_all/layer_61_width_16k_l0_big
+    l0: 120
+  - id: layer_61_width_16k_l0_small
+    path: mlp_out_all/layer_61_width_16k_l0_small
+    l0: 20
+  - id: layer_61_width_262k_l0_big
+    path: mlp_out_all/layer_61_width_262k_l0_big
+    l0: 120
+  - id: layer_61_width_262k_l0_small
+    path: mlp_out_all/layer_61_width_262k_l0_small
+    l0: 20
+  - id: layer_6_width_16k_l0_big
+    path: mlp_out_all/layer_6_width_16k_l0_big
+    l0: 77
+  - id: layer_6_width_16k_l0_small
+    path: mlp_out_all/layer_6_width_16k_l0_small
+    l0: 12
+  - id: layer_6_width_262k_l0_big
+    path: mlp_out_all/layer_6_width_262k_l0_big
+    l0: 77
+  - id: layer_6_width_262k_l0_small
+    path: mlp_out_all/layer_6_width_262k_l0_small
+    l0: 12
+  - id: layer_7_width_16k_l0_big
+    path: mlp_out_all/layer_7_width_16k_l0_big
+    l0: 80
+  - id: layer_7_width_16k_l0_small
+    path: mlp_out_all/layer_7_width_16k_l0_small
+    l0: 13
+  - id: layer_7_width_262k_l0_big
+    path: mlp_out_all/layer_7_width_262k_l0_big
+    l0: 80
+  - id: layer_7_width_262k_l0_small
+    path: mlp_out_all/layer_7_width_262k_l0_small
+    l0: 13
+  - id: layer_8_width_16k_l0_big
+    path: mlp_out_all/layer_8_width_16k_l0_big
+    l0: 83
+  - id: layer_8_width_16k_l0_small
+    path: mlp_out_all/layer_8_width_16k_l0_small
+    l0: 13
+  - id: layer_8_width_262k_l0_big
+    path: mlp_out_all/layer_8_width_262k_l0_big
+    l0: 83
+  - id: layer_8_width_262k_l0_small
+    path: mlp_out_all/layer_8_width_262k_l0_small
+    l0: 13
+  - id: layer_9_width_16k_l0_big
+    path: mlp_out_all/layer_9_width_16k_l0_big
+    l0: 86
+  - id: layer_9_width_16k_l0_small
+    path: mlp_out_all/layer_9_width_16k_l0_small
+    l0: 14
+  - id: layer_9_width_262k_l0_big
+    path: mlp_out_all/layer_9_width_262k_l0_big
+    l0: 86
+  - id: layer_9_width_262k_l0_small
+    path: mlp_out_all/layer_9_width_262k_l0_small
+    l0: 14
+gemma-scope-2-27b-pt-mlp:
+  conversion_func: gemma_3
+  model: google/gemma-3-27b-pt
+  repo_id: google/gemma-scope-2-27b-pt
+  saes:
+  - id: layer_16_width_16k_l0_big
+    path: mlp_out/layer_16_width_16k_l0_big
+    l0: 129
+  - id: layer_16_width_16k_l0_medium
+    path: mlp_out/layer_16_width_16k_l0_medium
+    l0: 53
+  - id: layer_16_width_16k_l0_small
+    path: mlp_out/layer_16_width_16k_l0_small
+    l0: 17
+  - id: layer_16_width_262k_l0_big
+    path: mlp_out/layer_16_width_262k_l0_big
+    l0: 129
+  - id: layer_16_width_262k_l0_medium
+    path: mlp_out/layer_16_width_262k_l0_medium
+    l0: 53
+  - id: layer_16_width_262k_l0_small
+    path: mlp_out/layer_16_width_262k_l0_small
+    l0: 17
+  - id: layer_16_width_65k_l0_big
+    path: mlp_out/layer_16_width_65k_l0_big
+    l0: 129
+  - id: layer_16_width_65k_l0_medium
+    path: mlp_out/layer_16_width_65k_l0_medium
+    l0: 53
+  - id: layer_16_width_65k_l0_small
+    path: mlp_out/layer_16_width_65k_l0_small
+    l0: 17
+  - id: layer_31_width_16k_l0_big
+    path: mlp_out/layer_31_width_16k_l0_big
+    l0: 150
+  - id: layer_31_width_16k_l0_medium
+    path: mlp_out/layer_31_width_16k_l0_medium
+    l0: 60
+  - id: layer_31_width_16k_l0_small
+    path: mlp_out/layer_31_width_16k_l0_small
+    l0: 20
+  - id: layer_31_width_262k_l0_big
+    path: mlp_out/layer_31_width_262k_l0_big
+    l0: 150
+  - id: layer_31_width_262k_l0_medium
+    path: mlp_out/layer_31_width_262k_l0_medium
+    l0: 60
+  - id: layer_31_width_262k_l0_small
+    path: mlp_out/layer_31_width_262k_l0_small
+    l0: 20
+  - id: layer_31_width_65k_l0_big
+    path: mlp_out/layer_31_width_65k_l0_big
+    l0: 150
+  - id: layer_31_width_65k_l0_medium
+    path: mlp_out/layer_31_width_65k_l0_medium
+    l0: 60
+  - id: layer_31_width_65k_l0_small
+    path: mlp_out/layer_31_width_65k_l0_small
+    l0: 20
+  - id: layer_40_width_16k_l0_big
+    path: mlp_out/layer_40_width_16k_l0_big
+    l0: 150
+  - id: layer_40_width_16k_l0_medium
+    path: mlp_out/layer_40_width_16k_l0_medium
+    l0: 60
+  - id: layer_40_width_16k_l0_small
+    path: mlp_out/layer_40_width_16k_l0_small
+    l0: 20
+  - id: layer_40_width_262k_l0_big
+    path: mlp_out/layer_40_width_262k_l0_big
+    l0: 150
+  - id: layer_40_width_262k_l0_medium
+    path: mlp_out/layer_40_width_262k_l0_medium
+    l0: 60
+  - id: layer_40_width_262k_l0_small
+    path: mlp_out/layer_40_width_262k_l0_small
+    l0: 20
+  - id: layer_40_width_65k_l0_big
+    path: mlp_out/layer_40_width_65k_l0_big
+    l0: 150
+  - id: layer_40_width_65k_l0_medium
+    path: mlp_out/layer_40_width_65k_l0_medium
+    l0: 60
+  - id: layer_40_width_65k_l0_small
+    path: mlp_out/layer_40_width_65k_l0_small
+    l0: 20
+  - id: layer_53_width_16k_l0_big
+    path: mlp_out/layer_53_width_16k_l0_big
+    l0: 150
+  - id: layer_53_width_16k_l0_medium
+    path: mlp_out/layer_53_width_16k_l0_medium
+    l0: 60
+  - id: layer_53_width_16k_l0_small
+    path: mlp_out/layer_53_width_16k_l0_small
+    l0: 20
+  - id: layer_53_width_262k_l0_big
+    path: mlp_out/layer_53_width_262k_l0_big
+    l0: 150
+  - id: layer_53_width_262k_l0_medium
+    path: mlp_out/layer_53_width_262k_l0_medium
+    l0: 60
+  - id: layer_53_width_262k_l0_small
+    path: mlp_out/layer_53_width_262k_l0_small
+    l0: 20
+  - id: layer_53_width_65k_l0_big
+    path: mlp_out/layer_53_width_65k_l0_big
+    l0: 150
+  - id: layer_53_width_65k_l0_medium
+    path: mlp_out/layer_53_width_65k_l0_medium
+    l0: 60
+  - id: layer_53_width_65k_l0_small
+    path: mlp_out/layer_53_width_65k_l0_small
+    l0: 20
+gemma-scope-2-27b-pt-att-all:
+  conversion_func: gemma_3
+  model: google/gemma-3-27b-pt
+  repo_id: google/gemma-scope-2-27b-pt
+  saes:
+  - id: layer_0_width_16k_l0_big
+    path: attn_out_all/layer_0_width_16k_l0_big
+    l0: 60
+  - id: layer_0_width_16k_l0_small
+    path: attn_out_all/layer_0_width_16k_l0_small
+    l0: 10
+  - id: layer_0_width_262k_l0_big
+    path: attn_out_all/layer_0_width_262k_l0_big
+    l0: 60
+  - id: layer_0_width_262k_l0_small
+    path: attn_out_all/layer_0_width_262k_l0_small
+    l0: 10
+  - id: layer_10_width_16k_l0_big
+    path: attn_out_all/layer_10_width_16k_l0_big
+    l0: 89
+  - id: layer_10_width_16k_l0_small
+    path: attn_out_all/layer_10_width_16k_l0_small
+    l0: 14
+  - id: layer_10_width_262k_l0_big
+    path: attn_out_all/layer_10_width_262k_l0_big
+    l0: 89
+  - id: layer_10_width_262k_l0_small
+    path: attn_out_all/layer_10_width_262k_l0_small
+    l0: 14
+  - id: layer_11_width_16k_l0_big
+    path: attn_out_all/layer_11_width_16k_l0_big
+    l0: 91
+  - id: layer_11_width_16k_l0_small
+    path: attn_out_all/layer_11_width_16k_l0_small
+    l0: 15
+  - id: layer_11_width_262k_l0_big
+    path: attn_out_all/layer_11_width_262k_l0_big
+    l0: 91
+  - id: layer_11_width_262k_l0_small
+    path: attn_out_all/layer_11_width_262k_l0_small
+    l0: 15
+  - id: layer_12_width_16k_l0_big
+    path: attn_out_all/layer_12_width_16k_l0_big
+    l0: 94
+  - id: layer_12_width_16k_l0_small
+    path: attn_out_all/layer_12_width_16k_l0_small
+    l0: 15
+  - id: layer_12_width_262k_l0_big
+    path: attn_out_all/layer_12_width_262k_l0_big
+    l0: 94
+  - id: layer_12_width_262k_l0_small
+    path: attn_out_all/layer_12_width_262k_l0_small
+    l0: 15
+  - id: layer_13_width_16k_l0_big
+    path: attn_out_all/layer_13_width_16k_l0_big
+    l0: 97
+  - id: layer_13_width_16k_l0_small
+    path: attn_out_all/layer_13_width_16k_l0_small
+    l0: 16
+  - id: layer_13_width_262k_l0_big
+    path: attn_out_all/layer_13_width_262k_l0_big
+    l0: 97
+  - id: layer_13_width_262k_l0_small
+    path: attn_out_all/layer_13_width_262k_l0_small
+    l0: 16
+  - id: layer_14_width_16k_l0_big
+    path: attn_out_all/layer_14_width_16k_l0_big
+    l0: 100
+  - id: layer_14_width_16k_l0_small
+    path: attn_out_all/layer_14_width_16k_l0_small
+    l0: 16
+  - id: layer_14_width_262k_l0_big
+    path: attn_out_all/layer_14_width_262k_l0_big
+    l0: 100
+  - id: layer_14_width_262k_l0_small
+    path: attn_out_all/layer_14_width_262k_l0_small
+    l0: 16
+  - id: layer_15_width_16k_l0_big
+    path: attn_out_all/layer_15_width_16k_l0_big
+    l0: 103
+  - id: layer_15_width_16k_l0_small
+    path: attn_out_all/layer_15_width_16k_l0_small
+    l0: 17
+  - id: layer_15_width_262k_l0_big
+    path: attn_out_all/layer_15_width_262k_l0_big
+    l0: 103
+  - id: layer_15_width_262k_l0_small
+    path: attn_out_all/layer_15_width_262k_l0_small
+    l0: 17
+  - id: layer_16_width_16k_l0_big
+    path: attn_out_all/layer_16_width_16k_l0_big
+    l0: 106
+  - id: layer_16_width_16k_l0_small
+    path: attn_out_all/layer_16_width_16k_l0_small
+    l0: 17
+  - id: layer_16_width_262k_l0_big
+    path: attn_out_all/layer_16_width_262k_l0_big
+    l0: 106
+  - id: layer_16_width_262k_l0_small
+    path: attn_out_all/layer_16_width_262k_l0_small
+    l0: 17
+  - id: layer_17_width_16k_l0_big
+    path: attn_out_all/layer_17_width_16k_l0_big
+    l0: 109
+  - id: layer_17_width_16k_l0_small
+    path: attn_out_all/layer_17_width_16k_l0_small
+    l0: 18
+  - id: layer_17_width_262k_l0_big
+    path: attn_out_all/layer_17_width_262k_l0_big
+    l0: 109
+  - id: layer_17_width_262k_l0_small
+    path: attn_out_all/layer_17_width_262k_l0_small
+    l0: 18
+  - id: layer_18_width_16k_l0_big
+    path: attn_out_all/layer_18_width_16k_l0_big
+    l0: 112
+  - id: layer_18_width_16k_l0_small
+    path: attn_out_all/layer_18_width_16k_l0_small
+    l0: 18
+  - id: layer_18_width_262k_l0_big
+    path: attn_out_all/layer_18_width_262k_l0_big
+    l0: 112
+  - id: layer_18_width_262k_l0_small
+    path: attn_out_all/layer_18_width_262k_l0_small
+    l0: 18
+  - id: layer_19_width_16k_l0_big
+    path: attn_out_all/layer_19_width_16k_l0_big
+    l0: 115
+  - id: layer_19_width_16k_l0_small
+    path: attn_out_all/layer_19_width_16k_l0_small
+    l0: 19
+  - id: layer_19_width_262k_l0_big
+    path: attn_out_all/layer_19_width_262k_l0_big
+    l0: 115
+  - id: layer_19_width_262k_l0_small
+    path: attn_out_all/layer_19_width_262k_l0_small
+    l0: 19
+  - id: layer_1_width_16k_l0_big
+    path: attn_out_all/layer_1_width_16k_l0_big
+    l0: 62
+  - id: layer_1_width_16k_l0_small
+    path: attn_out_all/layer_1_width_16k_l0_small
+    l0: 10
+  - id: layer_1_width_262k_l0_big
+    path: attn_out_all/layer_1_width_262k_l0_big
+    l0: 62
+  - id: layer_1_width_262k_l0_small
+    path: attn_out_all/layer_1_width_262k_l0_small
+    l0: 10
+  - id: layer_20_width_16k_l0_big
+    path: attn_out_all/layer_20_width_16k_l0_big
+    l0: 118
+  - id: layer_20_width_16k_l0_small
+    path: attn_out_all/layer_20_width_16k_l0_small
+    l0: 19
+  - id: layer_20_width_262k_l0_big
+    path: attn_out_all/layer_20_width_262k_l0_big
+    l0: 118
+  - id: layer_20_width_262k_l0_small
+    path: attn_out_all/layer_20_width_262k_l0_small
+    l0: 19
+  - id: layer_21_width_16k_l0_big
+    path: attn_out_all/layer_21_width_16k_l0_big
+    l0: 120
+  - id: layer_21_width_16k_l0_small
+    path: attn_out_all/layer_21_width_16k_l0_small
+    l0: 20
+  - id: layer_21_width_262k_l0_big
+    path: attn_out_all/layer_21_width_262k_l0_big
+    l0: 120
+  - id: layer_21_width_262k_l0_small
+    path: attn_out_all/layer_21_width_262k_l0_small
+    l0: 20
+  - id: layer_22_width_16k_l0_big
+    path: attn_out_all/layer_22_width_16k_l0_big
+    l0: 120
+  - id: layer_22_width_16k_l0_small
+    path: attn_out_all/layer_22_width_16k_l0_small
+    l0: 20
+  - id: layer_22_width_262k_l0_big
+    path: attn_out_all/layer_22_width_262k_l0_big
+    l0: 120
+  - id: layer_22_width_262k_l0_small
+    path: attn_out_all/layer_22_width_262k_l0_small
+    l0: 20
+  - id: layer_23_width_16k_l0_big
+    path: attn_out_all/layer_23_width_16k_l0_big
+    l0: 120
+  - id: layer_23_width_16k_l0_small
+    path: attn_out_all/layer_23_width_16k_l0_small
+    l0: 20
+  - id: layer_23_width_262k_l0_big
+    path: attn_out_all/layer_23_width_262k_l0_big
+    l0: 120
+  - id: layer_23_width_262k_l0_small
+    path: attn_out_all/layer_23_width_262k_l0_small
+    l0: 20
+  - id: layer_24_width_16k_l0_big
+    path: attn_out_all/layer_24_width_16k_l0_big
+    l0: 120
+  - id: layer_24_width_16k_l0_small
+    path: attn_out_all/layer_24_width_16k_l0_small
+    l0: 20
+  - id: layer_24_width_262k_l0_big
+    path: attn_out_all/layer_24_width_262k_l0_big
+    l0: 120
+  - id: layer_24_width_262k_l0_small
+    path: attn_out_all/layer_24_width_262k_l0_small
+    l0: 20
+  - id: layer_25_width_16k_l0_big
+    path: attn_out_all/layer_25_width_16k_l0_big
+    l0: 120
+  - id: layer_25_width_16k_l0_small
+    path: attn_out_all/layer_25_width_16k_l0_small
+    l0: 20
+  - id: layer_25_width_262k_l0_big
+    path: attn_out_all/layer_25_width_262k_l0_big
+    l0: 120
+  - id: layer_25_width_262k_l0_small
+    path: attn_out_all/layer_25_width_262k_l0_small
+    l0: 20
+  - id: layer_26_width_16k_l0_big
+    path: attn_out_all/layer_26_width_16k_l0_big
+    l0: 120
+  - id: layer_26_width_16k_l0_small
+    path: attn_out_all/layer_26_width_16k_l0_small
+    l0: 20
+  - id: layer_26_width_262k_l0_big
+    path: attn_out_all/layer_26_width_262k_l0_big
+    l0: 120
+  - id: layer_26_width_262k_l0_small
+    path: attn_out_all/layer_26_width_262k_l0_small
+    l0: 20
+  - id: layer_27_width_16k_l0_big
+    path: attn_out_all/layer_27_width_16k_l0_big
+    l0: 120
+  - id: layer_27_width_16k_l0_small
+    path: attn_out_all/layer_27_width_16k_l0_small
+    l0: 20
+  - id: layer_27_width_262k_l0_big
+    path: attn_out_all/layer_27_width_262k_l0_big
+    l0: 120
+  - id: layer_27_width_262k_l0_small
+    path: attn_out_all/layer_27_width_262k_l0_small
+    l0: 20
+  - id: layer_28_width_16k_l0_big
+    path: attn_out_all/layer_28_width_16k_l0_big
+    l0: 120
+  - id: layer_28_width_16k_l0_small
+    path: attn_out_all/layer_28_width_16k_l0_small
+    l0: 20
+  - id: layer_28_width_262k_l0_big
+    path: attn_out_all/layer_28_width_262k_l0_big
+    l0: 120
+  - id: layer_28_width_262k_l0_small
+    path: attn_out_all/layer_28_width_262k_l0_small
+    l0: 20
+  - id: layer_29_width_16k_l0_big
+    path: attn_out_all/layer_29_width_16k_l0_big
+    l0: 120
+  - id: layer_29_width_16k_l0_small
+    path: attn_out_all/layer_29_width_16k_l0_small
+    l0: 20
+  - id: layer_29_width_262k_l0_big
+    path: attn_out_all/layer_29_width_262k_l0_big
+    l0: 120
+  - id: layer_29_width_262k_l0_small
+    path: attn_out_all/layer_29_width_262k_l0_small
+    l0: 20
+  - id: layer_2_width_16k_l0_big
+    path: attn_out_all/layer_2_width_16k_l0_big
+    l0: 65
+  - id: layer_2_width_16k_l0_small
+    path: attn_out_all/layer_2_width_16k_l0_small
+    l0: 10
+  - id: layer_2_width_262k_l0_big
+    path: attn_out_all/layer_2_width_262k_l0_big
+    l0: 65
+  - id: layer_2_width_262k_l0_small
+    path: attn_out_all/layer_2_width_262k_l0_small
+    l0: 10
+  - id: layer_30_width_16k_l0_big
+    path: attn_out_all/layer_30_width_16k_l0_big
+    l0: 120
+  - id: layer_30_width_16k_l0_small
+    path: attn_out_all/layer_30_width_16k_l0_small
+    l0: 20
+  - id: layer_30_width_262k_l0_big
+    path: attn_out_all/layer_30_width_262k_l0_big
+    l0: 120
+  - id: layer_30_width_262k_l0_small
+    path: attn_out_all/layer_30_width_262k_l0_small
+    l0: 20
+  - id: layer_31_width_16k_l0_big
+    path: attn_out_all/layer_31_width_16k_l0_big
+    l0: 120
+  - id: layer_31_width_16k_l0_small
+    path: attn_out_all/layer_31_width_16k_l0_small
+    l0: 20
+  - id: layer_31_width_262k_l0_big
+    path: attn_out_all/layer_31_width_262k_l0_big
+    l0: 120
+  - id: layer_31_width_262k_l0_small
+    path: attn_out_all/layer_31_width_262k_l0_small
+    l0: 20
+  - id: layer_32_width_16k_l0_big
+    path: attn_out_all/layer_32_width_16k_l0_big
+    l0: 120
+  - id: layer_32_width_16k_l0_small
+    path: attn_out_all/layer_32_width_16k_l0_small
+    l0: 20
+  - id: layer_32_width_262k_l0_big
+    path: attn_out_all/layer_32_width_262k_l0_big
+    l0: 120
+  - id: layer_32_width_262k_l0_small
+    path: attn_out_all/layer_32_width_262k_l0_small
+    l0: 20
+  - id: layer_33_width_16k_l0_big
+    path: attn_out_all/layer_33_width_16k_l0_big
+    l0: 120
+  - id: layer_33_width_16k_l0_small
+    path: attn_out_all/layer_33_width_16k_l0_small
+    l0: 20
+  - id: layer_33_width_262k_l0_big
+    path: attn_out_all/layer_33_width_262k_l0_big
+    l0: 120
+  - id: layer_33_width_262k_l0_small
+    path: attn_out_all/layer_33_width_262k_l0_small
+    l0: 20
+  - id: layer_34_width_16k_l0_big
+    path: attn_out_all/layer_34_width_16k_l0_big
+    l0: 120
+  - id: layer_34_width_16k_l0_small
+    path: attn_out_all/layer_34_width_16k_l0_small
+    l0: 20
+  - id: layer_34_width_262k_l0_big
+    path: attn_out_all/layer_34_width_262k_l0_big
+    l0: 120
+  - id: layer_34_width_262k_l0_small
+    path: attn_out_all/layer_34_width_262k_l0_small
+    l0: 20
+  - id: layer_35_width_16k_l0_big
+    path: attn_out_all/layer_35_width_16k_l0_big
+    l0: 120
+  - id: layer_35_width_16k_l0_small
+    path: attn_out_all/layer_35_width_16k_l0_small
+    l0: 20
+  - id: layer_35_width_262k_l0_big
+    path: attn_out_all/layer_35_width_262k_l0_big
+    l0: 120
+  - id: layer_35_width_262k_l0_small
+    path: attn_out_all/layer_35_width_262k_l0_small
+    l0: 20
+  - id: layer_36_width_16k_l0_big
+    path: attn_out_all/layer_36_width_16k_l0_big
+    l0: 120
+  - id: layer_36_width_16k_l0_small
+    path: attn_out_all/layer_36_width_16k_l0_small
+    l0: 20
+  - id: layer_36_width_262k_l0_big
+    path: attn_out_all/layer_36_width_262k_l0_big
+    l0: 120
+  - id: layer_36_width_262k_l0_small
+    path: attn_out_all/layer_36_width_262k_l0_small
+    l0: 20
+  - id: layer_37_width_16k_l0_big
+    path: attn_out_all/layer_37_width_16k_l0_big
+    l0: 120
+  - id: layer_37_width_16k_l0_small
+    path: attn_out_all/layer_37_width_16k_l0_small
+    l0: 20
+  - id: layer_37_width_262k_l0_big
+    path: attn_out_all/layer_37_width_262k_l0_big
+    l0: 120
+  - id: layer_37_width_262k_l0_small
+    path: attn_out_all/layer_37_width_262k_l0_small
+    l0: 20
+  - id: layer_38_width_16k_l0_big
+    path: attn_out_all/layer_38_width_16k_l0_big
+    l0: 120
+  - id: layer_38_width_16k_l0_small
+    path: attn_out_all/layer_38_width_16k_l0_small
+    l0: 20
+  - id: layer_38_width_262k_l0_big
+    path: attn_out_all/layer_38_width_262k_l0_big
+    l0: 120
+  - id: layer_38_width_262k_l0_small
+    path: attn_out_all/layer_38_width_262k_l0_small
+    l0: 20
+  - id: layer_39_width_16k_l0_big
+    path: attn_out_all/layer_39_width_16k_l0_big
+    l0: 120
+  - id: layer_39_width_16k_l0_small
+    path: attn_out_all/layer_39_width_16k_l0_small
+    l0: 20
+  - id: layer_39_width_262k_l0_big
+    path: attn_out_all/layer_39_width_262k_l0_big
+    l0: 120
+  - id: layer_39_width_262k_l0_small
+    path: attn_out_all/layer_39_width_262k_l0_small
+    l0: 20
+  - id: layer_3_width_16k_l0_big
+    path: attn_out_all/layer_3_width_16k_l0_big
+    l0: 68
+  - id: layer_3_width_16k_l0_small
+    path: attn_out_all/layer_3_width_16k_l0_small
+    l0: 11
+  - id: layer_3_width_262k_l0_big
+    path: attn_out_all/layer_3_width_262k_l0_big
+    l0: 68
+  - id: layer_3_width_262k_l0_small
+    path: attn_out_all/layer_3_width_262k_l0_small
+    l0: 11
+  - id: layer_40_width_16k_l0_big
+    path: attn_out_all/layer_40_width_16k_l0_big
+    l0: 120
+  - id: layer_40_width_16k_l0_small
+    path: attn_out_all/layer_40_width_16k_l0_small
+    l0: 20
+  - id: layer_40_width_262k_l0_big
+    path: attn_out_all/layer_40_width_262k_l0_big
+    l0: 120
+  - id: layer_40_width_262k_l0_small
+    path: attn_out_all/layer_40_width_262k_l0_small
+    l0: 20
+  - id: layer_41_width_16k_l0_big
+    path: attn_out_all/layer_41_width_16k_l0_big
+    l0: 120
+  - id: layer_41_width_16k_l0_small
+    path: attn_out_all/layer_41_width_16k_l0_small
+    l0: 20
+  - id: layer_41_width_262k_l0_big
+    path: attn_out_all/layer_41_width_262k_l0_big
+    l0: 120
+  - id: layer_41_width_262k_l0_small
+    path: attn_out_all/layer_41_width_262k_l0_small
+    l0: 20
+  - id: layer_42_width_16k_l0_big
+    path: attn_out_all/layer_42_width_16k_l0_big
+    l0: 120
+  - id: layer_42_width_16k_l0_small
+    path: attn_out_all/layer_42_width_16k_l0_small
+    l0: 20
+  - id: layer_42_width_262k_l0_big
+    path: attn_out_all/layer_42_width_262k_l0_big
+    l0: 120
+  - id: layer_42_width_262k_l0_small
+    path: attn_out_all/layer_42_width_262k_l0_small
+    l0: 20
+  - id: layer_43_width_16k_l0_big
+    path: attn_out_all/layer_43_width_16k_l0_big
+    l0: 120
+  - id: layer_43_width_16k_l0_small
+    path: attn_out_all/layer_43_width_16k_l0_small
+    l0: 20
+  - id: layer_43_width_262k_l0_big
+    path: attn_out_all/layer_43_width_262k_l0_big
+    l0: 120
+  - id: layer_43_width_262k_l0_small
+    path: attn_out_all/layer_43_width_262k_l0_small
+    l0: 20
+  - id: layer_44_width_16k_l0_big
+    path: attn_out_all/layer_44_width_16k_l0_big
+    l0: 120
+  - id: layer_44_width_16k_l0_small
+    path: attn_out_all/layer_44_width_16k_l0_small
+    l0: 20
+  - id: layer_44_width_262k_l0_big
+    path: attn_out_all/layer_44_width_262k_l0_big
+    l0: 120
+  - id: layer_44_width_262k_l0_small
+    path: attn_out_all/layer_44_width_262k_l0_small
+    l0: 20
+  - id: layer_45_width_16k_l0_big
+    path: attn_out_all/layer_45_width_16k_l0_big
+    l0: 120
+  - id: layer_45_width_16k_l0_small
+    path: attn_out_all/layer_45_width_16k_l0_small
+    l0: 20
+  - id: layer_45_width_262k_l0_big
+    path: attn_out_all/layer_45_width_262k_l0_big
+    l0: 120
+  - id: layer_45_width_262k_l0_small
+    path: attn_out_all/layer_45_width_262k_l0_small
+    l0: 20
+  - id: layer_46_width_16k_l0_big
+    path: attn_out_all/layer_46_width_16k_l0_big
+    l0: 120
+  - id: layer_46_width_16k_l0_small
+    path: attn_out_all/layer_46_width_16k_l0_small
+    l0: 20
+  - id: layer_46_width_262k_l0_big
+    path: attn_out_all/layer_46_width_262k_l0_big
+    l0: 120
+  - id: layer_46_width_262k_l0_small
+    path: attn_out_all/layer_46_width_262k_l0_small
+    l0: 20
+  - id: layer_47_width_16k_l0_big
+    path: attn_out_all/layer_47_width_16k_l0_big
+    l0: 120
+  - id: layer_47_width_16k_l0_small
+    path: attn_out_all/layer_47_width_16k_l0_small
+    l0: 20
+  - id: layer_47_width_262k_l0_big
+    path: attn_out_all/layer_47_width_262k_l0_big
+    l0: 120
+  - id: layer_47_width_262k_l0_small
+    path: attn_out_all/layer_47_width_262k_l0_small
+    l0: 20
+  - id: layer_48_width_16k_l0_big
+    path: attn_out_all/layer_48_width_16k_l0_big
+    l0: 120
+  - id: layer_48_width_16k_l0_small
+    path: attn_out_all/layer_48_width_16k_l0_small
+    l0: 20
+  - id: layer_48_width_262k_l0_big
+    path: attn_out_all/layer_48_width_262k_l0_big
+    l0: 120
+  - id: layer_48_width_262k_l0_small
+    path: attn_out_all/layer_48_width_262k_l0_small
+    l0: 20
+  - id: layer_49_width_16k_l0_big
+    path: attn_out_all/layer_49_width_16k_l0_big
+    l0: 120
+  - id: layer_49_width_16k_l0_small
+    path: attn_out_all/layer_49_width_16k_l0_small
+    l0: 20
+  - id: layer_49_width_262k_l0_big
+    path: attn_out_all/layer_49_width_262k_l0_big
+    l0: 120
+  - id: layer_49_width_262k_l0_small
+    path: attn_out_all/layer_49_width_262k_l0_small
+    l0: 20
+  - id: layer_4_width_16k_l0_big
+    path: attn_out_all/layer_4_width_16k_l0_big
+    l0: 71
+  - id: layer_4_width_16k_l0_small
+    path: attn_out_all/layer_4_width_16k_l0_small
+    l0: 11
+  - id: layer_4_width_262k_l0_big
+    path: attn_out_all/layer_4_width_262k_l0_big
+    l0: 71
+  - id: layer_4_width_262k_l0_small
+    path: attn_out_all/layer_4_width_262k_l0_small
+    l0: 11
+  - id: layer_50_width_16k_l0_big
+    path: attn_out_all/layer_50_width_16k_l0_big
+    l0: 120
+  - id: layer_50_width_16k_l0_small
+    path: attn_out_all/layer_50_width_16k_l0_small
+    l0: 20
+  - id: layer_50_width_262k_l0_big
+    path: attn_out_all/layer_50_width_262k_l0_big
+    l0: 120
+  - id: layer_50_width_262k_l0_small
+    path: attn_out_all/layer_50_width_262k_l0_small
+    l0: 20
+  - id: layer_51_width_16k_l0_big
+    path: attn_out_all/layer_51_width_16k_l0_big
+    l0: 120
+  - id: layer_51_width_16k_l0_small
+    path: attn_out_all/layer_51_width_16k_l0_small
+    l0: 20
+  - id: layer_51_width_262k_l0_big
+    path: attn_out_all/layer_51_width_262k_l0_big
+    l0: 120
+  - id: layer_51_width_262k_l0_small
+    path: attn_out_all/layer_51_width_262k_l0_small
+    l0: 20
+  - id: layer_52_width_16k_l0_big
+    path: attn_out_all/layer_52_width_16k_l0_big
+    l0: 120
+  - id: layer_52_width_16k_l0_small
+    path: attn_out_all/layer_52_width_16k_l0_small
+    l0: 20
+  - id: layer_52_width_262k_l0_big
+    path: attn_out_all/layer_52_width_262k_l0_big
+    l0: 120
+  - id: layer_52_width_262k_l0_small
+    path: attn_out_all/layer_52_width_262k_l0_small
+    l0: 20
+  - id: layer_53_width_16k_l0_big
+    path: attn_out_all/layer_53_width_16k_l0_big
+    l0: 120
+  - id: layer_53_width_16k_l0_small
+    path: attn_out_all/layer_53_width_16k_l0_small
+    l0: 20
+  - id: layer_53_width_262k_l0_big
+    path: attn_out_all/layer_53_width_262k_l0_big
+    l0: 120
+  - id: layer_53_width_262k_l0_small
+    path: attn_out_all/layer_53_width_262k_l0_small
+    l0: 20
+  - id: layer_54_width_16k_l0_big
+    path: attn_out_all/layer_54_width_16k_l0_big
+    l0: 120
+  - id: layer_54_width_16k_l0_small
+    path: attn_out_all/layer_54_width_16k_l0_small
+    l0: 20
+  - id: layer_54_width_262k_l0_big
+    path: attn_out_all/layer_54_width_262k_l0_big
+    l0: 120
+  - id: layer_54_width_262k_l0_small
+    path: attn_out_all/layer_54_width_262k_l0_small
+    l0: 20
+  - id: layer_55_width_16k_l0_big
+    path: attn_out_all/layer_55_width_16k_l0_big
+    l0: 120
+  - id: layer_55_width_16k_l0_small
+    path: attn_out_all/layer_55_width_16k_l0_small
+    l0: 20
+  - id: layer_55_width_262k_l0_big
+    path: attn_out_all/layer_55_width_262k_l0_big
+    l0: 120
+  - id: layer_55_width_262k_l0_small
+    path: attn_out_all/layer_55_width_262k_l0_small
+    l0: 20
+  - id: layer_56_width_16k_l0_big
+    path: attn_out_all/layer_56_width_16k_l0_big
+    l0: 120
+  - id: layer_56_width_16k_l0_small
+    path: attn_out_all/layer_56_width_16k_l0_small
+    l0: 20
+  - id: layer_56_width_262k_l0_big
+    path: attn_out_all/layer_56_width_262k_l0_big
+    l0: 120
+  - id: layer_56_width_262k_l0_small
+    path: attn_out_all/layer_56_width_262k_l0_small
+    l0: 20
+  - id: layer_57_width_16k_l0_big
+    path: attn_out_all/layer_57_width_16k_l0_big
+    l0: 120
+  - id: layer_57_width_16k_l0_small
+    path: attn_out_all/layer_57_width_16k_l0_small
+    l0: 20
+  - id: layer_57_width_262k_l0_big
+    path: attn_out_all/layer_57_width_262k_l0_big
+    l0: 120
+  - id: layer_57_width_262k_l0_small
+    path: attn_out_all/layer_57_width_262k_l0_small
+    l0: 20
+  - id: layer_58_width_16k_l0_big
+    path: attn_out_all/layer_58_width_16k_l0_big
+    l0: 120
+  - id: layer_58_width_16k_l0_small
+    path: attn_out_all/layer_58_width_16k_l0_small
+    l0: 20
+  - id: layer_58_width_262k_l0_big
+    path: attn_out_all/layer_58_width_262k_l0_big
+    l0: 120
+  - id: layer_58_width_262k_l0_small
+    path: attn_out_all/layer_58_width_262k_l0_small
+    l0: 20
+  - id: layer_59_width_16k_l0_big
+    path: attn_out_all/layer_59_width_16k_l0_big
+    l0: 120
+  - id: layer_59_width_16k_l0_small
+    path: attn_out_all/layer_59_width_16k_l0_small
+    l0: 20
+  - id: layer_59_width_262k_l0_big
+    path: attn_out_all/layer_59_width_262k_l0_big
+    l0: 120
+  - id: layer_59_width_262k_l0_small
+    path: attn_out_all/layer_59_width_262k_l0_small
+    l0: 20
+  - id: layer_5_width_16k_l0_big
+    path: attn_out_all/layer_5_width_16k_l0_big
+    l0: 74
+  - id: layer_5_width_16k_l0_small
+    path: attn_out_all/layer_5_width_16k_l0_small
+    l0: 12
+  - id: layer_5_width_262k_l0_big
+    path: attn_out_all/layer_5_width_262k_l0_big
+    l0: 74
+  - id: layer_5_width_262k_l0_small
+    path: attn_out_all/layer_5_width_262k_l0_small
+    l0: 12
+  - id: layer_60_width_16k_l0_big
+    path: attn_out_all/layer_60_width_16k_l0_big
+    l0: 120
+  - id: layer_60_width_16k_l0_small
+    path: attn_out_all/layer_60_width_16k_l0_small
+    l0: 20
+  - id: layer_60_width_262k_l0_big
+    path: attn_out_all/layer_60_width_262k_l0_big
+    l0: 120
+  - id: layer_60_width_262k_l0_small
+    path: attn_out_all/layer_60_width_262k_l0_small
+    l0: 20
+  - id: layer_61_width_16k_l0_big
+    path: attn_out_all/layer_61_width_16k_l0_big
+    l0: 120
+  - id: layer_61_width_16k_l0_small
+    path: attn_out_all/layer_61_width_16k_l0_small
+    l0: 20
+  - id: layer_61_width_262k_l0_big
+    path: attn_out_all/layer_61_width_262k_l0_big
+    l0: 120
+  - id: layer_61_width_262k_l0_small
+    path: attn_out_all/layer_61_width_262k_l0_small
+    l0: 20
+  - id: layer_6_width_16k_l0_big
+    path: attn_out_all/layer_6_width_16k_l0_big
+    l0: 77
+  - id: layer_6_width_16k_l0_small
+    path: attn_out_all/layer_6_width_16k_l0_small
+    l0: 12
+  - id: layer_6_width_262k_l0_big
+    path: attn_out_all/layer_6_width_262k_l0_big
+    l0: 77
+  - id: layer_6_width_262k_l0_small
+    path: attn_out_all/layer_6_width_262k_l0_small
+    l0: 12
+  - id: layer_7_width_16k_l0_big
+    path: attn_out_all/layer_7_width_16k_l0_big
+    l0: 80
+  - id: layer_7_width_16k_l0_small
+    path: attn_out_all/layer_7_width_16k_l0_small
+    l0: 13
+  - id: layer_7_width_262k_l0_big
+    path: attn_out_all/layer_7_width_262k_l0_big
+    l0: 80
+  - id: layer_7_width_262k_l0_small
+    path: attn_out_all/layer_7_width_262k_l0_small
+    l0: 13
+  - id: layer_8_width_16k_l0_big
+    path: attn_out_all/layer_8_width_16k_l0_big
+    l0: 83
+  - id: layer_8_width_16k_l0_small
+    path: attn_out_all/layer_8_width_16k_l0_small
+    l0: 13
+  - id: layer_8_width_262k_l0_big
+    path: attn_out_all/layer_8_width_262k_l0_big
+    l0: 83
+  - id: layer_8_width_262k_l0_small
+    path: attn_out_all/layer_8_width_262k_l0_small
+    l0: 13
+  - id: layer_9_width_16k_l0_big
+    path: attn_out_all/layer_9_width_16k_l0_big
+    l0: 86
+  - id: layer_9_width_16k_l0_small
+    path: attn_out_all/layer_9_width_16k_l0_small
+    l0: 14
+  - id: layer_9_width_262k_l0_big
+    path: attn_out_all/layer_9_width_262k_l0_big
+    l0: 86
+  - id: layer_9_width_262k_l0_small
+    path: attn_out_all/layer_9_width_262k_l0_small
+    l0: 14
+gemma-scope-2-27b-pt-att:
+  conversion_func: gemma_3
+  model: google/gemma-3-27b-pt
+  repo_id: google/gemma-scope-2-27b-pt
+  saes:
+  - id: layer_16_width_16k_l0_big
+    path: attn_out/layer_16_width_16k_l0_big
+    l0: 129
+  - id: layer_16_width_16k_l0_medium
+    path: attn_out/layer_16_width_16k_l0_medium
+    l0: 53
+  - id: layer_16_width_16k_l0_small
+    path: attn_out/layer_16_width_16k_l0_small
+    l0: 17
+  - id: layer_16_width_262k_l0_big
+    path: attn_out/layer_16_width_262k_l0_big
+    l0: 129
+  - id: layer_16_width_262k_l0_medium
+    path: attn_out/layer_16_width_262k_l0_medium
+    l0: 53
+  - id: layer_16_width_262k_l0_small
+    path: attn_out/layer_16_width_262k_l0_small
+    l0: 17
+  - id: layer_16_width_65k_l0_big
+    path: attn_out/layer_16_width_65k_l0_big
+    l0: 129
+  - id: layer_16_width_65k_l0_medium
+    path: attn_out/layer_16_width_65k_l0_medium
+    l0: 53
+  - id: layer_16_width_65k_l0_small
+    path: attn_out/layer_16_width_65k_l0_small
+    l0: 17
+  - id: layer_31_width_16k_l0_big
+    path: attn_out/layer_31_width_16k_l0_big
+    l0: 150
+  - id: layer_31_width_16k_l0_medium
+    path: attn_out/layer_31_width_16k_l0_medium
+    l0: 60
+  - id: layer_31_width_16k_l0_small
+    path: attn_out/layer_31_width_16k_l0_small
+    l0: 20
+  - id: layer_31_width_262k_l0_big
+    path: attn_out/layer_31_width_262k_l0_big
+    l0: 150
+  - id: layer_31_width_262k_l0_medium
+    path: attn_out/layer_31_width_262k_l0_medium
+    l0: 60
+  - id: layer_31_width_262k_l0_small
+    path: attn_out/layer_31_width_262k_l0_small
+    l0: 20
+  - id: layer_31_width_65k_l0_big
+    path: attn_out/layer_31_width_65k_l0_big
+    l0: 150
+  - id: layer_31_width_65k_l0_medium
+    path: attn_out/layer_31_width_65k_l0_medium
+    l0: 60
+  - id: layer_31_width_65k_l0_small
+    path: attn_out/layer_31_width_65k_l0_small
+    l0: 20
+  - id: layer_40_width_16k_l0_big
+    path: attn_out/layer_40_width_16k_l0_big
+    l0: 150
+  - id: layer_40_width_16k_l0_medium
+    path: attn_out/layer_40_width_16k_l0_medium
+    l0: 60
+  - id: layer_40_width_16k_l0_small
+    path: attn_out/layer_40_width_16k_l0_small
+    l0: 20
+  - id: layer_40_width_262k_l0_big
+    path: attn_out/layer_40_width_262k_l0_big
+    l0: 150
+  - id: layer_40_width_262k_l0_medium
+    path: attn_out/layer_40_width_262k_l0_medium
+    l0: 60
+  - id: layer_40_width_262k_l0_small
+    path: attn_out/layer_40_width_262k_l0_small
+    l0: 20
+  - id: layer_40_width_65k_l0_big
+    path: attn_out/layer_40_width_65k_l0_big
+    l0: 150
+  - id: layer_40_width_65k_l0_medium
+    path: attn_out/layer_40_width_65k_l0_medium
+    l0: 60
+  - id: layer_40_width_65k_l0_small
+    path: attn_out/layer_40_width_65k_l0_small
+    l0: 20
+  - id: layer_53_width_16k_l0_big
+    path: attn_out/layer_53_width_16k_l0_big
+    l0: 150
+  - id: layer_53_width_16k_l0_medium
+    path: attn_out/layer_53_width_16k_l0_medium
+    l0: 60
+  - id: layer_53_width_16k_l0_small
+    path: attn_out/layer_53_width_16k_l0_small
+    l0: 20
+  - id: layer_53_width_262k_l0_big
+    path: attn_out/layer_53_width_262k_l0_big
+    l0: 150
+  - id: layer_53_width_262k_l0_medium
+    path: attn_out/layer_53_width_262k_l0_medium
+    l0: 60
+  - id: layer_53_width_262k_l0_small
+    path: attn_out/layer_53_width_262k_l0_small
+    l0: 20
+  - id: layer_53_width_65k_l0_big
+    path: attn_out/layer_53_width_65k_l0_big
+    l0: 150
+  - id: layer_53_width_65k_l0_medium
+    path: attn_out/layer_53_width_65k_l0_medium
+    l0: 60
+  - id: layer_53_width_65k_l0_small
+    path: attn_out/layer_53_width_65k_l0_small
     l0: 20
 gemma-scope-2-27b-it-transcoders-all:
   conversion_func: gemma_3
