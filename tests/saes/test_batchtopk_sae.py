@@ -233,9 +233,10 @@ def test_BatchTopK_l0_equals_k_for_various_shapes():
         ), f"Shape {shape}: expected L0={k}, got {avg_l0}"
 
 
+@pytest.mark.parametrize("use_per_latent_aux_loss", [False, True])
 @pytest.mark.parametrize("use_matryoshka_aux_loss", [False, True])
 def test_MatryoshkaBatchTopKTrainingSAE_training_losses_match_flat_batch(
-    use_matryoshka_aux_loss: bool,
+    use_matryoshka_aux_loss: bool, use_per_latent_aux_loss: bool
 ) -> None:
     sae = MatryoshkaBatchTopKTrainingSAE(
         build_matryoshka_batchtopk_sae_training_cfg(
@@ -244,6 +245,7 @@ def test_MatryoshkaBatchTopKTrainingSAE_training_losses_match_flat_batch(
             k=2,
             matryoshka_widths=[4, 8, 12],
             use_matryoshka_aux_loss=use_matryoshka_aux_loss,
+            use_per_latent_aux_loss=use_per_latent_aux_loss,
             device="cpu",
         )
     )
@@ -265,6 +267,77 @@ def test_MatryoshkaBatchTopKTrainingSAE_training_losses_match_flat_batch(
 
     torch.testing.assert_close(output.losses, flat_output.losses)
     torch.testing.assert_close(output.loss, flat_output.loss)
+
+
+def test_BatchTopKTrainingSAE_per_latent_aux_acts_keep_the_top_samples_of_each_dead_latent():
+    # an average latent fires on k / d_sae = half of the samples
+    sae = BatchTopKTrainingSAE(
+        build_batchtopk_sae_training_cfg(
+            d_in=4, d_sae=4, k=2, use_per_latent_aux_loss=True, device="cpu"
+        )
+    )
+    hidden_pre = torch.tensor(
+        [
+            [9.0, 9.0, 0.1, -3.0],
+            [8.0, 9.0, 0.4, 5.0],
+            [7.0, 9.0, 0.3, -1.0],
+            [6.0, 9.0, 0.2, -2.0],
+        ]
+    )
+    dead_neuron_mask = torch.tensor([True, False, True, True])
+
+    aux_acts = sae.calculate_aux_acts(2, hidden_pre, dead_neuron_mask)
+
+    expected = torch.tensor(
+        [
+            [9.0, 0.0, 0.0, 0.0],
+            [8.0, 0.0, 0.4, 5.0],
+            [0.0, 0.0, 0.3, 0.0],
+            [0.0, 0.0, 0.0, 0.0],
+        ]
+    )
+    assert_close(aux_acts, expected)
+
+
+@pytest.mark.parametrize("use_matryoshka_aux_loss", [False, True])
+def test_MatryoshkaBatchTopKTrainingSAE_per_latent_aux_loss_manual_computation(
+    use_matryoshka_aux_loss: bool,
+):
+    sae = MatryoshkaBatchTopKTrainingSAE(
+        build_matryoshka_batchtopk_sae_training_cfg(
+            d_in=4,
+            d_sae=8,
+            k=2,
+            matryoshka_widths=[8],
+            use_matryoshka_aux_loss=use_matryoshka_aux_loss,
+            use_per_latent_aux_loss=True,
+            rescale_acts_by_decoder_norm=False,
+            device="cpu",
+        )
+    )
+    random_params(sae)
+    sae_in = torch.randn(12, 4)
+    output = sae.training_forward_pass(
+        TrainStepInput(
+            sae_in=sae_in,
+            coefficients={},
+            dead_neuron_mask=torch.arange(8) >= 5,
+            n_training_steps=0,
+            is_logging_step=False,
+        )
+    )
+
+    # each of the 3 dead latents keeps its top k / d_sae * batch_size = 3 samples
+    residual = sae_in - output.sae_out
+    recons = torch.zeros_like(residual)
+    for latent in range(5, 8):
+        acts = output.hidden_pre[:, latent]
+        for sample in acts.argsort(descending=True)[:3]:
+            recons[sample] += acts[sample].relu() * sae.W_dec[latent]
+    expected = (recons - residual).pow(2).sum(dim=-1).mean()
+    assert output.losses["auxiliary_reconstruction_loss"].item() == pytest.approx(
+        expected.item()
+    )
 
 
 def test_BatchTopKTrainingSAEConfig_accepts_a_float_k():

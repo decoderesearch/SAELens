@@ -58,6 +58,10 @@ class BatchTopKTrainingSAEConfig(TopKTrainingSAEConfig):
         topk_threshold_lr (float): Learning rate for updating the global topk threshold.
             The threshold is updated using an exponential moving average of the minimum
             positive activation value.
+        use_per_latent_aux_loss (bool): Whether each dead latent only reconstructs the
+            error on the samples in the batch it's most active on, keeping as many samples
+            as an average latent fires on. By default, up to d_in / 2 dead latents
+            reconstruct the error of every sample, so dead latents are trained to be dense.
         aux_loss_coefficient (float): Coefficient for the auxiliary loss that encourages
             dead neurons to learn useful features. Inherited from TopKTrainingSAEConfig.
         rescale_acts_by_decoder_norm (bool): Treat the decoder as if it was already normalized.
@@ -74,6 +78,7 @@ class BatchTopKTrainingSAEConfig(TopKTrainingSAEConfig):
 
     k: float = 100  # type: ignore[assignment]
     topk_threshold_lr: float = 0.01
+    use_per_latent_aux_loss: bool = False
 
     @override
     @classmethod
@@ -129,6 +134,26 @@ class BatchTopKTrainingSAE(TopKTrainingSAE):
     @override
     def get_activation_fn(self) -> Callable[[torch.Tensor], torch.Tensor]:
         return BatchTopK(self.cfg.k)
+
+    @override
+    def calculate_aux_acts(
+        self,
+        k_aux: int,
+        hidden_pre: torch.Tensor,
+        dead_neuron_mask: torch.Tensor,
+    ) -> torch.Tensor:
+        if not self.cfg.use_per_latent_aux_loss:
+            return super().calculate_aux_acts(k_aux, hidden_pre, dead_neuron_mask)
+
+        dead_acts = hidden_pre[..., dead_neuron_mask].relu()
+        flat_acts = dead_acts.flatten(end_dim=-2)
+        # the number of samples an average latent fires on in a batch
+        num_samples = max(1, round(self.cfg.k / self.cfg.d_sae * len(flat_acts)))
+        topk = flat_acts.topk(num_samples, dim=0, sorted=False)
+        flat_acts = torch.zeros_like(flat_acts).scatter(0, topk.indices, topk.values)
+        aux_acts = torch.zeros_like(hidden_pre)
+        aux_acts[..., dead_neuron_mask] = flat_acts.view_as(dead_acts)
+        return aux_acts
 
     @override
     def training_forward_pass(self, step_input: TrainStepInput) -> TrainStepOutput:

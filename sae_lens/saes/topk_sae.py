@@ -528,7 +528,7 @@ class TopKTrainingSAE(TrainingSAE[TopKTrainingSAEConfig]):
         scale = min(num_dead / k_aux, 1.0)
         k_aux = min(k_aux, num_dead)
 
-        auxk_acts = calculate_topk_aux_acts(
+        auxk_acts = self.calculate_aux_acts(
             k_aux=k_aux,
             hidden_pre=hidden_pre,
             dead_neuron_mask=dead_neuron_mask,
@@ -544,6 +544,21 @@ class TopKTrainingSAE(TrainingSAE[TopKTrainingSAEConfig]):
         recons = self.reshape_fn_out(recons, self.d_head)
         auxk_loss = (recons - residual).pow(2).sum(dim=-1).mean()
         return self.cfg.aux_loss_coefficient * scale * auxk_loss
+
+    def calculate_aux_acts(
+        self,
+        k_aux: int,
+        hidden_pre: torch.Tensor,
+        dead_neuron_mask: torch.Tensor,
+    ) -> torch.Tensor:
+        """
+        Pick the dead latent activations that reconstruct the residual in the aux loss.
+        """
+        return calculate_topk_aux_acts(
+            k_aux=k_aux,
+            hidden_pre=hidden_pre,
+            dead_neuron_mask=dead_neuron_mask,
+        )
 
     @override
     def process_state_dict_for_saving_inference(

@@ -837,6 +837,7 @@ def test_LanguageModelSAETrainingRunner_saves_final_output_and_checkpoints(
         "k": 10,
         "rescale_acts_by_decoder_norm": False,
         "topk_threshold_lr": 0.02,
+        "use_per_latent_aux_loss": False,
     }
     assert (
         output_sae.cfg.metadata.training_architecture_details

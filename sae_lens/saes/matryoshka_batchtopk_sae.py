@@ -13,7 +13,6 @@ from sae_lens.saes.sae import TrainStepInput, TrainStepOutput
 from sae_lens.saes.topk_sae import (
     _sparse_matmul_nd,
     act_times_W_dec,
-    calculate_topk_aux_acts,
 )
 
 
@@ -39,6 +38,8 @@ class MatryoshkaBatchTopKTrainingSAEConfig(BatchTopKTrainingSAEConfig):
         use_matryoshka_aux_loss (bool): Whether to encourage dead latents to reconstruct the error
             of just their own level rather than the error of the entire SAE. This should result in
             better feature revival, but is slower to train.
+        use_per_latent_aux_loss (bool): Whether each dead latent only reconstructs the error on
+            the samples it's most active on. Inherited from BatchTopKTrainingSAEConfig.
         aux_loss_coefficient (float): Coefficient for the auxiliary loss that encourages
             dead neurons to learn useful features. Inherited from TopKTrainingSAEConfig.
         rescale_acts_by_decoder_norm (bool): Treat the decoder as if it was already normalized.
@@ -196,7 +197,7 @@ class MatryoshkaBatchTopKTrainingSAE(BatchTopKTrainingSAE):
             partial_k_aux = min(k_aux, partial_num_dead)
             partial_hidden_pre = hidden_pre[..., prev_width:width]
             residual = (sae_in - partial_sae_out).detach()
-            auxk_acts = calculate_topk_aux_acts(
+            auxk_acts = self.calculate_aux_acts(
                 k_aux=partial_k_aux,
                 hidden_pre=partial_hidden_pre,
                 dead_neuron_mask=partial_dead_neuron_mask,
