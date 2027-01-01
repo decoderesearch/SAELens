@@ -1848,6 +1848,30 @@ class TestScaleChildrenByParent:
         torch.testing.assert_close(result[:, 2], torch.full((50,), 2.0))
         torch.testing.assert_close(result[:, 3], torch.full((50,), 3.0))
 
+    @pytest.mark.parametrize("use_sparse_tensors", [False, True])
+    def test_modifier_shared_by_generators_uses_each_generators_means(
+        self, use_sparse_tensors: bool
+    ):
+        child = HierarchyNode(feature_index=1)
+        root = HierarchyNode(
+            feature_index=0, children=[child], scale_children_by_parent=True
+        )
+        modifier = hierarchy_modifier([root])
+
+        # With std=0 every parent fires at exactly its mean, so children keep
+        # their own magnitude whatever that mean is
+        for mean_mags in ([1.0, 3.0], [10.0, 3.0]):
+            gen = ActivationGenerator(
+                num_features=2,
+                firing_probabilities=1.0,
+                mean_firing_magnitudes=torch.tensor(mean_mags),
+                std_firing_magnitudes=0.0,
+                modify_activations=modifier,
+                use_sparse_tensors=use_sparse_tensors,
+            )
+            result = to_dense(gen.sample(5))
+            torch.testing.assert_close(result, torch.tensor([mean_mags] * 5))
+
     def test_zero_parent_mean_raises_value_error(self):
         child = HierarchyNode(feature_index=1)
         root = HierarchyNode(
