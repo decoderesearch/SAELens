@@ -30,8 +30,10 @@ from sae_lens.training.activations_store import (
 from sae_lens.transformer_lens_compat import HookedRootModule
 from tests.helpers import (
     NEEL_NANDA_C4_10K_DATASET,
+    TINYSTORIES_MODEL,
     assert_close,
     assert_not_close,
+    boot_bridge_copy,
     build_runner_cfg,
     load_model_cached,
     load_model_copy,
@@ -1323,6 +1325,80 @@ def test_activations_store_from_sae_n_batches_in_buffer_deprecated_usage(
     assert store.n_sequences_in_buffer == 6
     with pytest.warns(DeprecationWarning, match="Use 'n_sequences_in_buffer' instead"):
         assert store.n_batches_in_buffer == 6
+
+
+def _has_dataset_size_warning(recwarn: pytest.WarningsRecorder) -> bool:
+    return any("multiple training epochs" in str(w.message) for w in recwarn)
+
+
+# rows have 10 tokens, but only the first 8 fit in the context
+@pytest.mark.parametrize(
+    ("seqpos_slice", "usable_tokens"), [((None,), 20 * 8), ((2, -1), 20 * 5)]
+)
+def test_activations_store_warns_only_if_pretokenized_dataset_is_short_of_training_tokens(
+    recwarn: pytest.WarningsRecorder,
+    seqpos_slice: tuple[int | None, ...],
+    usable_tokens: int,
+):
+    model: Any = boot_bridge_copy(TINYSTORIES_MODEL)
+    dataset = Dataset.from_list([{"tokens": list(range(10))}] * 20)
+    cfg = build_runner_cfg(
+        context_size=8, seqpos_slice=seqpos_slice, training_tokens=usable_tokens
+    )
+
+    ActivationsStore.from_config(model, cfg, override_dataset=dataset)
+    assert not _has_dataset_size_warning(recwarn)
+
+    cfg.training_tokens = usable_tokens + 1
+    with pytest.warns(
+        match=rf"\({usable_tokens}\).*\({usable_tokens + 1}\).*multiple training epochs"
+    ):
+        ActivationsStore.from_config(model, cfg, override_dataset=dataset)
+
+
+def test_activations_store_warns_about_untokenized_dataset_only_once_it_runs_out(
+    recwarn: pytest.WarningsRecorder,
+):
+    model: Any = boot_bridge_copy(TINYSTORIES_MODEL)
+    dataset = Dataset.from_list([{"text": "hello world " * 50}] * 20)
+    cfg = build_runner_cfg(
+        hook_name="blocks.0.mlp.hook_out",
+        context_size=8,
+        training_tokens=100,
+        store_batch_size_prompts=2,
+        n_sequences_in_buffer=4,
+        train_batch_size_tokens=16,
+    )
+
+    store = ActivationsStore.from_config(model, cfg, override_dataset=dataset)
+    assert not _has_dataset_size_warning(recwarn)
+
+    with pytest.warns(match="All samples in the training dataset have been exhausted"):
+        for _ in range(200):
+            store.next_batch()
+
+
+def test_activations_store_from_sae_checks_dataset_size_only_if_total_tokens_is_set(
+    recwarn: pytest.WarningsRecorder, gpt2_res_jb_l4_sae: SAE[StandardSAEConfig]
+):
+    model: Any = boot_bridge_copy(TINYSTORIES_MODEL)
+    dataset = Dataset.from_list([{"tokens": list(range(8))}] * 20)
+
+    def build_store(**kwargs: Any) -> ActivationsStore:
+        return ActivationsStore.from_sae(
+            model=model,
+            sae=gpt2_res_jb_l4_sae,
+            dataset=dataset,
+            context_size=8,
+            **kwargs,
+        )
+
+    build_store()
+    build_store(total_tokens=20 * 8)
+    assert not _has_dataset_size_warning(recwarn)
+
+    with pytest.warns(match="multiple training epochs"):
+        build_store(total_tokens=20 * 8 + 1)
 
 
 def test_activations_store_from_sae_allows_null_context_size_with_override(

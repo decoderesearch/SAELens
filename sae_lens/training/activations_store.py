@@ -10,7 +10,7 @@ from typing import Any, Literal, TypeVar, cast
 
 import datasets
 import torch
-from datasets import Dataset, DatasetDict, IterableDataset, load_dataset
+from datasets import Dataset, IterableDataset, load_dataset
 from huggingface_hub import hf_hub_download
 from huggingface_hub.utils import HfHubHTTPError, HFValidationError
 from requests import HTTPError
@@ -222,7 +222,8 @@ class ActivationsStore:
         # Same default as LanguageModelSAERunnerConfig
         n_sequences_in_buffer: int = 64,
         train_batch_size_tokens: int = 4096,
-        total_tokens: int = 10**9,
+        # Only used to warn if the dataset is too small. None skips the check
+        total_tokens: int | None = None,
         device: str = "cpu",
         # These default to the values the SAE was trained with, if known
         disable_concat_sequences: bool | None = None,
@@ -377,7 +378,7 @@ class ActivationsStore:
         context_size: int,
         d_in: int,
         n_sequences_in_buffer: int,
-        total_training_tokens: int,
+        total_training_tokens: int | None,
         store_batch_size_prompts: int,
         train_batch_size_tokens: int,
         prepend_bos: bool,
@@ -409,15 +410,6 @@ class ActivationsStore:
             if isinstance(dataset, str)
             else dataset
         )
-
-        if isinstance(dataset, (Dataset, DatasetDict)):
-            self.dataset = cast(Dataset | DatasetDict, self.dataset)
-            n_samples = len(self.dataset)
-
-            if n_samples < total_training_tokens:
-                warnings.warn(
-                    f"The training dataset contains fewer samples ({n_samples}) than the number of samples required by your training configuration ({total_training_tokens}). This will result in multiple training epochs and some samples being used more than once."
-                )
 
         self.hook_name = hook_name
         self.hook_head_index = hook_head_index
@@ -508,6 +500,14 @@ class ActivationsStore:
                     f"""pretokenized dataset has context_size {ds_context_size}, but the provided context_size is {self.context_size}. Some data will be discarded in this case.""",
                     RuntimeWarning,
                 )
+            # Warn if the dataset has fewer tokens than training needs. Untokenized datasets skip this
+            # check, since we don't know their token count yet. They warn if they run out in training.
+            if isinstance(dataset, Dataset) and total_training_tokens is not None:
+                n_tokens = len(dataset) * self.training_context_size
+                if n_tokens < total_training_tokens:
+                    warnings.warn(
+                        f"The training dataset contains fewer tokens ({n_tokens}) than the number of tokens required by your training configuration ({total_training_tokens}). This will result in multiple training epochs and some tokens being used more than once."
+                    )
             # TODO: investigate if this can work for iterable datasets, or if this is even worthwhile as a perf improvement
             if hasattr(self.dataset, "set_format"):
                 self.dataset.set_format(type="torch", columns=[self.tokens_column])  # type: ignore
