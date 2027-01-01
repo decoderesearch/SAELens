@@ -830,7 +830,6 @@ def hierarchy_modifier(
 
     # Cache for device-specific tensors
     device_cache: dict[torch.device, _SparseHierarchyData] = {}
-    mean_mags_cache: dict[torch.device, torch.Tensor] = {}
 
     def _get_sparse_for_device(device: torch.device) -> _SparseHierarchyData:
         """Get or create device-specific sparse hierarchy data."""
@@ -884,16 +883,14 @@ def hierarchy_modifier(
         ) -> torch.Tensor:
             device = activations.device
             cached = _get_sparse_for_device(device)
-            if device not in mean_mags_cache:
-                mean_mags = generator.mean_firing_magnitudes.to(device)
-                assert cached.rescale_parent_indices is not None
-                if not (mean_mags[cached.rescale_parent_indices] > 0).all():
-                    raise ValueError(
-                        "mean_firing_magnitudes must be > 0 for parents with"
-                        " scale_children_by_parent=True"
-                    )
-                mean_mags_cache[device] = mean_mags
-            mean_mags = mean_mags_cache[device]
+            # Not cached, since one modifier can be shared by several generators
+            mean_mags = generator.mean_firing_magnitudes.to(device)
+            assert cached.rescale_parent_indices is not None
+            if not (mean_mags[cached.rescale_parent_indices] > 0).all():
+                raise ValueError(
+                    "mean_firing_magnitudes must be > 0 for parents with"
+                    " scale_children_by_parent=True"
+                )
             if activations.is_sparse:
                 return _apply_hierarchy_sparse_coo(activations, cached, mean_mags)
             return _apply_hierarchy_sparse(activations, cached, mean_mags)
