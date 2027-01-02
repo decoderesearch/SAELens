@@ -192,6 +192,7 @@ def push_to_hugging_face_hub(
         path_in_repo="sae_lens.json",
         repo_id=cfg.hf_repo_id,
         repo_type="dataset",
+        revision=cfg.hf_revision,
         commit_message="Add sae_lens metadata",
     )
 

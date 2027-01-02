@@ -317,6 +317,7 @@ class CacheActivationsRunner:
                 path_in_repo="cache_activations_runner_cfg.json",
                 repo_id=self.cfg.hf_repo_id,
                 repo_type="dataset",
+                revision=self.cfg.hf_revision,
                 commit_message="Add cache_activations_runner metadata",
             )
 

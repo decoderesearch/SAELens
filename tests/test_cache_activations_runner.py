@@ -5,6 +5,7 @@ import math
 import os
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock, patch
 
 import datasets
 import numpy as np
@@ -188,6 +189,20 @@ def test_activations_store_requires_dataset_or_cache_path():
             device=torch.device("cpu"),
             dtype="float32",
         )
+
+
+@patch("sae_lens.cache_activations_runner.HfApi")
+@patch.object(Dataset, "push_to_hub")
+def test_cache_activations_runner_uploads_metadata_to_hf_revision(
+    mock_push_to_hub: MagicMock, mock_hf_api: MagicMock, tmp_path: Path
+):
+    cfg = _default_cfg(tmp_path, hf_repo_id="user/repo", hf_revision="v2")
+    CacheActivationsRunner(cfg).run()
+
+    assert mock_push_to_hub.call_args.kwargs["revision"] == "v2"
+    upload_kwargs = mock_hf_api.return_value.upload_file.call_args.kwargs
+    assert upload_kwargs["path_in_repo"] == "cache_activations_runner_cfg.json"
+    assert upload_kwargs["revision"] == "v2"
 
 
 def test_cache_activations_runner_to_string():
